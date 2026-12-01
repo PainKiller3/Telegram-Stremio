@@ -566,11 +566,13 @@ async def get_library_item_details(key: str) -> Optional[dict]:
                     "overview": ep.get("overview") or "",
                     "files": ep_files,
                 })
+            episodes_data.sort(key=lambda ep: ep["n"])
             seasons_data.append({
                 "n": sn,
                 "title": s.get("title") or f"Season {sn}",
                 "episodes": episodes_data,
             })
+        seasons_data.sort(key=lambda s: s["n"])
         result["seasons"] = seasons_data
 
     _set_in_cache(_ITEM_CACHE, key, result, ttl=300)
