@@ -491,14 +491,43 @@ button, input, select { font: inherit; color: inherit; }
 .copy-btn:hover { border-color: var(--primary); }
 
 .season-block { margin-top: 24px; }
+.season-tabs-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+.season-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-sec);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 12px;
+  transition: all .15s var(--ease);
+}
+.season-nav-btn.visible { display: inline-flex; }
+.season-nav-btn:hover { color: var(--text); border-color: var(--primary); background: var(--card-high); }
 .season-tabs {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
+  scroll-behavior: smooth;
   scrollbar-width: none;
-  padding: 4px 0 14px;
-  margin-top: 10px;
+  -ms-overflow-style: none;
+  padding: 2px 0;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
 }
 .season-tabs::-webkit-scrollbar { display: none; }
 .season-tab {
@@ -511,6 +540,7 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--text-sec);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: all .15s var(--ease);
 }
 .season-tab:hover { color: var(--text); border-color: var(--line-2); }
@@ -547,6 +577,8 @@ button, input, select { font: inherit; color: inherit; }
   flex-shrink: 0;
 }
 .ep-thumb-wrap img {
+  position: relative;
+  z-index: 2;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -555,6 +587,7 @@ button, input, select { font: inherit; color: inherit; }
 .ep-thumb-wrap .ep-ph {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -924,19 +957,24 @@ function renderModalContent(d) {
       </div>
     `;
   } else if (isSeries && d.seasons && d.seasons.length > 0) {
-    window._currentSeasons = d.seasons;
+    const sortedSeasons = [...d.seasons].sort((a, b) => (a.n || 0) - (b.n || 0));
+    window._currentSeasons = sortedSeasons;
     filesHtml = `
       <div style="margin-top:24px">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <h4 style="font-size:14px;color:var(--text-sec);text-transform:uppercase;letter-spacing:0.06em">Episodes & Seasons</h4>
           <span style="font-size:12px;color:var(--text-sec)" id="season-ep-count"></span>
         </div>
-        <div class="season-tabs" id="season-tabs">
-          ${d.seasons.map((s, idx) => `
-            <button class="season-tab ${idx === 0 ? 'active' : ''}" onclick="switchSeason(${s.n})">
-              ${esc(s.title || 'Season ' + s.n)}
-            </button>
-          `).join('')}
+        <div class="season-tabs-wrap">
+          <button type="button" class="season-nav-btn" id="season-prev" aria-label="Scroll seasons left" onclick="scrollSeasons(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+          <div class="season-tabs" id="season-tabs">
+            ${sortedSeasons.map((s, idx) => `
+              <button type="button" class="season-tab ${idx === 0 ? 'active' : ''}" data-season="${s.n}" onclick="switchSeason(${s.n})">
+                ${esc(s.title || 'Season ' + s.n)}
+              </button>
+            `).join('')}
+          </div>
+          <button type="button" class="season-nav-btn" id="season-next" aria-label="Scroll seasons right" onclick="scrollSeasons(1)"><i class="fa-solid fa-chevron-right"></i></button>
         </div>
         <div id="season-episodes" class="ep-list"></div>
       </div>
@@ -968,9 +1006,38 @@ function renderModalContent(d) {
     ${filesHtml}
   `;
 
-  if (isSeries && d.seasons && d.seasons.length > 0) {
-    switchSeason(d.seasons[0].n);
+  if (isSeries && window._currentSeasons && window._currentSeasons.length > 0) {
+    initSeasonTabsScroll();
+    switchSeason(window._currentSeasons[0].n);
   }
+}
+
+function initSeasonTabsScroll() {
+  const tabs = document.getElementById('season-tabs');
+  if (!tabs) return;
+  const updateBtns = () => {
+    const prev = document.getElementById('season-prev');
+    const next = document.getElementById('season-next');
+    if (!prev || !next) return;
+    const canScroll = tabs.scrollWidth > tabs.clientWidth + 2;
+    prev.classList.toggle('visible', canScroll && tabs.scrollLeft > 4);
+    next.classList.toggle('visible', canScroll && tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 4);
+  };
+  tabs.addEventListener('wheel', (e) => {
+    if (tabs.scrollWidth > tabs.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      tabs.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+  tabs.addEventListener('scroll', updateBtns, { passive: true });
+  requestAnimationFrame(updateBtns);
+  setTimeout(updateBtns, 150);
+}
+
+function scrollSeasons(dir) {
+  const tabs = document.getElementById('season-tabs');
+  if (!tabs) return;
+  tabs.scrollBy({ left: dir * 220, behavior: 'smooth' });
 }
 
 function formatRuntime(rt) {
@@ -997,19 +1064,26 @@ function formatDate(isoStr) {
 
 function switchSeason(seasonNum) {
   if (!window._currentSeasons) return;
+  let activeTab = null;
   document.querySelectorAll('#season-tabs .season-tab').forEach(tab => {
-    tab.classList.toggle('active', tab.textContent.trim().toLowerCase().includes(String(seasonNum).toLowerCase()));
+    const isMatch = Number(tab.dataset.season) === Number(seasonNum);
+    tab.classList.toggle('active', isMatch);
+    if (isMatch) activeTab = tab;
   });
-  const season = window._currentSeasons.find(s => s.n === seasonNum) || window._currentSeasons[0];
+  if (activeTab) {
+    activeTab.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }
+  const season = window._currentSeasons.find(s => Number(s.n) === Number(seasonNum)) || window._currentSeasons[0];
   if (!season) return;
 
+  const episodes = [...(season.episodes || [])].sort((a, b) => (a.n || 0) - (b.n || 0));
   const countEl = document.getElementById('season-ep-count');
-  if (countEl) countEl.textContent = `${(season.episodes || []).length} Episodes`;
+  if (countEl) countEl.textContent = `${episodes.length} Episodes`;
 
   const epListEl = document.getElementById('season-episodes');
   if (!epListEl) return;
 
-  epListEl.innerHTML = (season.episodes || []).map(ep => `
+  epListEl.innerHTML = episodes.map(ep => `
     <div class="ep-row">
       <div class="ep-thumb-wrap">
         ${ep.backdrop ? `<img src="${esc(ep.backdrop)}" loading="lazy" alt="" onerror="this.remove()">` : ''}
