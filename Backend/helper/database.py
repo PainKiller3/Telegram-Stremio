@@ -1704,11 +1704,17 @@ class Database:
             try:
                 tv_show_dict["db_index"] = self.current_db_index
                 result = await self.dbs[current_db_key]["tv"].insert_one(tv_show_dict)
+                if status is not None and result.inserted_id:
+                    status["new_seasons"] = [
+                        s["season_number"]
+                        for s in tv_show_dict.get("seasons", [])
+                        if s.get("season_number") is not None
+                    ]
                 return result.inserted_id
             except Exception as e:
                 LOGGER.error(f"Insertion failed in {current_db_key}: {e}")
                 if any(keyword in str(e).lower() for keyword in ["storage", "quota"]):
-                    return await self._handle_storage_error(self.update_tv_show, tv_show_data, total_storage_dbs=total_storage_dbs)
+                    return await self._handle_storage_error(self.update_tv_show, tv_show_data, status, total_storage_dbs=total_storage_dbs)
                 return None
 
         #----- UPDATE TV ----------------
@@ -1723,6 +1729,7 @@ class Database:
         if tv_show_dict.get("is_anime"):
             existing_tv["is_anime"] = True
 
+        added_seasons = []
         for season in tv_show_dict["seasons"]:
             existing_season = next(
                 (s for s in existing_tv["seasons"]
@@ -1732,6 +1739,8 @@ class Database:
 
             if not existing_season:
                 existing_tv["seasons"].append(season)
+                if season.get("season_number") is not None:
+                    added_seasons.append(season["season_number"])
                 continue
 
             for episode in season["episodes"]:
@@ -1769,20 +1778,26 @@ class Database:
         if existing_db_index != self.current_db_index:
             try:
                 if await self._move_document("tv", existing_tv, existing_db_index):
+                    if status is not None:
+                        status["new_seasons"] = added_seasons
                     return tv_id
             except Exception as e:
                 LOGGER.error(f"Error moving TV show to {current_db_key}: {e}")
                 if any(keyword in str(e).lower() for keyword in ["storage", "quota"]):
-                    return await self._handle_storage_error(self.update_tv_show, tv_show_data, total_storage_dbs=total_storage_dbs)
+                    return await self._handle_storage_error(self.update_tv_show, tv_show_data, status, total_storage_dbs=total_storage_dbs)
+            if status is not None:
+                status["new_seasons"] = added_seasons
             return tv_id
 
         try:
             await self.dbs[existing_db_key]["tv"].replace_one({"_id": tv_id}, existing_tv)
+            if status is not None:
+                status["new_seasons"] = added_seasons
             return tv_id
         except Exception as e:
             LOGGER.error(f"Failed to update TV show {tmdb_id} in {existing_db_key}: {e}")
             if any(keyword in str(e).lower() for keyword in ["storage", "quota"]):
-                return await self._handle_storage_error(self.update_tv_show, tv_show_data, total_storage_dbs=total_storage_dbs)
+                return await self._handle_storage_error(self.update_tv_show, tv_show_data, status, total_storage_dbs=total_storage_dbs)
     
     async def sort_movies(self, sort_params, page, page_size, genre_filter=None, extra_filter=None, projection=None):
         sort_dict = self._get_sort_dict(sort_params)

@@ -98,7 +98,11 @@ async def process_file():
                 ))
             except Exception as _strm_err:
                 LOGGER.debug(f"[STRM] Instant sync hook error: {_strm_err}")
-            announce_new_media(metadata_info)
+            if metadata_info.get("media_type") == "tv":
+                for sn in (insert_status.get("new_seasons") or []):
+                    announce_new_media({**metadata_info, "season_number": sn})
+            else:
+                announce_new_media(metadata_info)
             create_task(auto_fulfill(
                 tmdb_id=metadata_info.get("tmdb_id"),
                 imdb_id=metadata_info.get("imdb_id"),

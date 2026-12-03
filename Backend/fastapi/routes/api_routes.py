@@ -319,6 +319,7 @@ async def delete_tv_season_api(tmdb_id: str | int, db_index: int, season: int):
     try:
         result = await db.delete_tv_season(tmdb_id, db_index, season)
         if result:
+            delete_announcement_async("tv", tmdb_id, season)
             return {"message": "Season deleted successfully"}
         else:
             raise HTTPException(status_code=404, detail="Season not found")
