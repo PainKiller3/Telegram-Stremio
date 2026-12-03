@@ -120,7 +120,11 @@ async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, st
         tmdb_id=metadata_info.get("tmdb_id"),
         media_type=metadata_info.get("media_type"),
     )
-    announce_new_media(metadata_info)
+    if metadata_info.get("media_type") == "tv":
+        for sn in (insert_status.get("new_seasons") or []):
+            announce_new_media({**metadata_info, "season_number": sn})
+    else:
+        announce_new_media(metadata_info)
     create_task(auto_fulfill(
         tmdb_id=metadata_info.get("tmdb_id"),
         imdb_id=metadata_info.get("imdb_id"),
