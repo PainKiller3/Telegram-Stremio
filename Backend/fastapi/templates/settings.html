@@ -861,6 +861,158 @@ async function syncStrmLibrary(btn) {
     }
 }
 
+function toggleJfDbVisibility() {
+    const input = document.getElementById('jellyfin_database');
+    const icon = document.getElementById('jf-db-eye-icon');
+    if (!input || !icon) return;
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fa-solid fa-eye-slash';
+    } else {
+        input.type = 'password';
+        icon.className = 'fa-solid fa-eye';
+    }
+}
+
+function _fmtBytes(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function loadJellyfinBackupStatus() {
+    const box = document.getElementById('jf-snapshots-box');
+    if (!box) return;
+    try {
+        const res = await fetch('/api/jellyfin/backup/status');
+        const data = await res.json();
+        if (!res.ok) {
+            box.innerHTML = `<span style="color:#ef4444">${escapeHtml(data.detail || 'Failed to check backup status.')}</span>`;
+            return;
+        }
+        const dirBadge = data.config_dir_ready
+            ? `<span style="color:#22c55e;font-weight:600">Config mounted (${escapeHtml(data.config_dir)})</span>`
+            : `<span style="color:#f59e0b;font-weight:600">Config dir missing/empty (${escapeHtml(data.config_dir)})</span>`;
+        let dbBadge = '<span style="color:var(--text-sec)">JELLYFIN_DATABASE not configured</span>';
+        if (data.db_configured) {
+            dbBadge = data.db_connected
+                ? '<span style="color:#22c55e;font-weight:600">Backup DB connected</span>'
+                : `<span style="color:#ef4444;font-weight:600">Backup DB error: ${escapeHtml(data.db_error || 'unreachable')}</span>`;
+        }
+
+        const snaps = data.snapshots || [];
+        let listHtml = '';
+        if (!data.db_configured) {
+            listHtml = '<div style="margin-top:0.5rem">Paste a dedicated MongoDB URI above and click <b>Save Settings</b> to enable cloud snapshots, or use <b>Download Live Snapshot</b> anytime.</div>';
+        } else if (!snaps.length) {
+            listHtml = '<div style="margin-top:0.5rem">No snapshots saved in <code>JELLYFIN_DATABASE</code> yet. Click <b>Backup to DB Now</b> to create your first snapshot.</div>';
+        } else {
+            listHtml = `<div style="margin-top:0.65rem;display:grid;gap:0.45rem">` + snaps.map(s => {
+                const dt = s.uploaded_at ? new Date(s.uploaded_at).toLocaleString() : 'Unknown time';
+                return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.6rem;flex-wrap:wrap;padding:0.45rem 0.65rem;border:1px solid var(--border);border-radius:8px;background:var(--card)">
+                    <div style="min-width:0">
+                        <div style="font-weight:600;color:var(--text)">${escapeHtml(s.filename)}</div>
+                        <div style="font-size:0.74rem;color:var(--text-sec)">${escapeHtml(dt)} · ${_fmtBytes(s.size_bytes)} · ${s.file_count || 0} files</div>
+                    </div>
+                    <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+                        <a href="/api/jellyfin/backup/download?snapshot_id=${encodeURIComponent(s.id)}" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem;text-decoration:none" download><i class="fa-solid fa-download"></i></a>
+                        <button type="button" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem" onclick="restoreJellyfinSnapshot('${escapeHtml(s.id)}', '${escapeHtml(s.filename)}')"><i class="fa-solid fa-clock-rotate-left"></i> Restore</button>
+                        <button type="button" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem;color:#ef4444" onclick="deleteJellyfinSnapshot('${escapeHtml(s.id)}')"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>`;
+            }).join('') + '</div>';
+        }
+
+        box.innerHTML = `<div style="display:flex;gap:1rem;flex-wrap:wrap">${dirBadge}<span>·</span>${dbBadge}</div>${listHtml}`;
+    } catch (e) {
+        box.innerHTML = '<span style="color:#ef4444">Failed to load Jellyfin backup status.</span>';
+    }
+}
+
+async function runJellyfinBackup(btn) {
+    const msg = document.getElementById('jf-backup-msg');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Backing up...';
+    if (msg) { msg.textContent = 'Creating SQLite-safe snapshot & uploading...'; msg.style.color = 'var(--text-sec)'; }
+    try {
+        const uri = document.getElementById('jellyfin_database')?.value.trim() || '';
+        const dir = document.getElementById('jellyfin_config_dir')?.value.trim() || '';
+        const res = await fetch('/api/jellyfin/backup/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jellyfin_database: uri, jellyfin_config_dir: dir }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Backup failed');
+        if (msg) {
+            msg.textContent = `Saved ${data.filename} (${_fmtBytes(data.size_bytes)}, ${data.file_count} files)!`;
+            msg.style.color = '#22c55e';
+        }
+        await loadJellyfinBackupStatus();
+    } catch (e) {
+        if (msg) {
+            msg.textContent = e.message || 'Backup failed.';
+            msg.style.color = '#ef4444';
+        }
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
+}
+
+async function restoreJellyfinSnapshot(snapshotId, filename) {
+    if (!confirm(`Restore Jellyfin config from ${filename}?\n\nMake sure Jellyfin is STOPPED first (docker compose stop jellyfin), then start it again after restore finishes.`)) return;
+    const msg = document.getElementById('jf-backup-msg');
+    if (msg) { msg.textContent = 'Restoring snapshot...'; msg.style.color = 'var(--text-sec)'; }
+    try {
+        let res = await fetch('/api/jellyfin/backup/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot_id: snapshotId, force: false }),
+        });
+        let data = await res.json();
+        if (res.status === 409) {
+            if (!confirm(`${data.detail}\n\nProceed anyway? (Only recommended if Jellyfin is stopped or unreachable)`)) {
+                if (msg) msg.textContent = '';
+                return;
+            }
+            res = await fetch('/api/jellyfin/backup/restore', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ snapshot_id: snapshotId, force: true }),
+            });
+            data = await res.json();
+        }
+        if (!res.ok) throw new Error(data.detail || 'Restore failed');
+        if (msg) {
+            msg.textContent = `Restored ${data.extracted_files} files from ${data.filename}! Start Jellyfin now.`;
+            msg.style.color = '#22c55e';
+        }
+    } catch (e) {
+        if (msg) {
+            msg.textContent = e.message || 'Restore failed.';
+            msg.style.color = '#ef4444';
+        }
+    }
+}
+
+async function deleteJellyfinSnapshot(snapshotId) {
+    if (!confirm('Delete this Jellyfin backup snapshot?')) return;
+    try {
+        const res = await fetch(`/api/jellyfin/backup/${encodeURIComponent(snapshotId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json();
+            throw new Error(data.detail || 'Delete failed');
+        }
+        await loadJellyfinBackupStatus();
+    } catch (e) {
+        showToast(e.message || 'Delete failed', 'error', 'Jellyfin Backup');
+    }
+}
+
 </script>
 
 
@@ -1208,6 +1360,72 @@ async function syncStrmLibrary(btn) {
             </a>
             <span id="strm-sync-msg" style="font-size:0.82rem;font-weight:600"></span>
         </div>
+
+        <hr class="divider" style="margin:1.5rem 0">
+
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.35rem;display:flex;align-items:center;gap:0.5rem">
+            <i class="fa-solid fa-database" style="color:var(--primary)"></i> Jellyfin Config Backup &amp; Migration (<code>JELLYFIN_DATABASE</code>)
+        </h3>
+        <p style="font-size:0.8rem;color:var(--text-sec);margin-bottom:1rem">
+            Safely back up Jellyfin users, passwords, API keys, watch history, XML settings, and Server ID into a dedicated MongoDB database (GridFS, rotates last 3 snapshots) so VPS migrations never require re-setup.
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4" style="margin-bottom:1rem">
+            <div>
+                <label class="s-label" for="jellyfin_database">Jellyfin Backup Database URI (MongoDB)</label>
+                <div style="position:relative">
+                    <input type="password" id="jellyfin_database" class="s-input" style="padding-right:2.5rem"
+                        value="{{ settings.jellyfin_database | default('', true) }}"
+                        placeholder="mongodb+srv://... (separate project/cluster)"
+                        autocomplete="off" spellcheck="false">
+                    <button type="button" onclick="toggleJfDbVisibility()" title="Show / Hide URI"
+                        style="position:absolute;right:0.6rem;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--text-sec);cursor:pointer;padding:0.25rem">
+                        <i class="fa-solid fa-eye" id="jf-db-eye-icon"></i>
+                    </button>
+                </div>
+                <p style="font-size:0.75rem;color:var(--text-sec);margin-top:0.35rem">
+                    Dedicated MongoDB URI for Jellyfin snapshots (or set <code>JELLYFIN_DATABASE</code> in <code>config.env</code>).
+                </p>
+            </div>
+            <div>
+                <label class="s-label" for="jellyfin_config_dir">Jellyfin Config Directory (Inside Container)</label>
+                <input type="text" id="jellyfin_config_dir" class="s-input"
+                    value="{{ settings.jellyfin_config_dir | default('/jellyfin_config', true) }}"
+                    placeholder="/jellyfin_config"
+                    autocomplete="off" spellcheck="false">
+                <p style="font-size:0.75rem;color:var(--text-sec);margin-top:0.35rem">
+                    Mapped from host <code>/var/lib/jellyfin/config</code> via <code>docker-compose.yaml</code>.
+                </p>
+            </div>
+        </div>
+
+        <div style="margin-bottom:1rem">
+            <label style="display:inline-flex;align-items:center;gap:0.6rem;cursor:pointer">
+                <input type="checkbox" id="jellyfin_auto_backup" style="width:1.1rem;height:1.1rem;accent-color:var(--primary)"
+                    {% if settings.jellyfin_auto_backup %}checked{% endif %}>
+                <span style="font-size:0.88rem;font-weight:700">Auto-Backup Daily (Every 24h, Keeps Latest 3)</span>
+            </label>
+        </div>
+
+        <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem">
+            <button type="button" class="sess-btn primary" onclick="runJellyfinBackup(this)">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Backup to DB Now
+            </button>
+            <a href="/api/jellyfin/backup/download?live=true" class="sess-btn" download style="text-decoration:none">
+                <i class="fa-solid fa-download"></i> Download Live Snapshot (.tar.gz)
+            </a>
+            <button type="button" class="sess-btn" onclick="loadJellyfinBackupStatus()">
+                <i class="fa-solid fa-arrows-rotate"></i> Refresh Snapshots
+            </button>
+            <span id="jf-backup-msg" style="font-size:0.82rem;font-weight:600"></span>
+        </div>
+
+        <div id="jf-snapshots-box" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.75rem 0.9rem;font-size:0.82rem;color:var(--text-sec)">
+            Checking Jellyfin backup status...
+        </div>
+        <p style="font-size:0.74rem;color:var(--text-sec);margin-top:0.45rem">
+            <b>Restore tip:</b> Stop Jellyfin first (<code>docker compose stop jellyfin</code>), click <b>Restore</b> (or run <code>uv run -m Backend.helper.jellyfin_backup restore</code>), then start Jellyfin (<code>docker compose start jellyfin</code>).
+        </p>
     </div>
 
     <div class="settings-card">
@@ -1886,6 +2104,9 @@ async function saveSettings() {
         emby_url:                      document.getElementById('emby_url') ? document.getElementById('emby_url').value.trim() : '',
         emby_api_key:                  document.getElementById('emby_api_key') ? document.getElementById('emby_api_key').value.trim() : '',
         emby_public_signup:            document.getElementById('emby_public_signup') ? document.getElementById('emby_public_signup').checked : false,
+        jellyfin_database:             document.getElementById('jellyfin_database') ? document.getElementById('jellyfin_database').value.trim() : '',
+        jellyfin_config_dir:           document.getElementById('jellyfin_config_dir') ? document.getElementById('jellyfin_config_dir').value.trim() : '/jellyfin_config',
+        jellyfin_auto_backup:          document.getElementById('jellyfin_auto_backup') ? document.getElementById('jellyfin_auto_backup').checked : false,
         multi_tokens:                  collectList('multi_tokens'),
         helper_tokens:                 collectList('helper_tokens'),
         extra_databases:               collectList('extra_databases'),
@@ -2052,6 +2273,9 @@ function renderSettings(s) {
     const eu = document.getElementById('emby_url'); if (eu) eu.value = s.emby_url || 'http://localhost:8096';
     const ek = document.getElementById('emby_api_key'); if (ek) ek.value = s.emby_api_key || '';
     const es = document.getElementById('emby_public_signup'); if (es) es.checked = !!s.emby_public_signup;
+    const jfdb = document.getElementById('jellyfin_database'); if (jfdb) jfdb.value = s.jellyfin_database || '';
+    const jfdir = document.getElementById('jellyfin_config_dir'); if (jfdir) jfdir.value = s.jellyfin_config_dir || '/jellyfin_config';
+    const jfab = document.getElementById('jellyfin_auto_backup'); if (jfab) jfab.checked = !!s.jellyfin_auto_backup;
     toggleMediaflowFields();
 
     const titles = s.channel_titles || {};
@@ -2273,6 +2497,7 @@ window.addEventListener('DOMContentLoaded', () => {
     toggleMediaflowFields();
     loadDbStats();
     loadLogs();
+    loadJellyfinBackupStatus();
 });
 
 async function syncStrmLibrary(btn) {
@@ -2307,6 +2532,158 @@ async function syncStrmLibrary(btn) {
     } finally {
         btn.disabled = false;
         btn.innerHTML = orig;
+    }
+}
+
+function toggleJfDbVisibility() {
+    const input = document.getElementById('jellyfin_database');
+    const icon = document.getElementById('jf-db-eye-icon');
+    if (!input || !icon) return;
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fa-solid fa-eye-slash';
+    } else {
+        input.type = 'password';
+        icon.className = 'fa-solid fa-eye';
+    }
+}
+
+function _fmtBytes(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function loadJellyfinBackupStatus() {
+    const box = document.getElementById('jf-snapshots-box');
+    if (!box) return;
+    try {
+        const res = await fetch('/api/jellyfin/backup/status');
+        const data = await res.json();
+        if (!res.ok) {
+            box.innerHTML = `<span style="color:#ef4444">${escapeHtml(data.detail || 'Failed to check backup status.')}</span>`;
+            return;
+        }
+        const dirBadge = data.config_dir_ready
+            ? `<span style="color:#22c55e;font-weight:600">Config mounted (${escapeHtml(data.config_dir)})</span>`
+            : `<span style="color:#f59e0b;font-weight:600">Config dir missing/empty (${escapeHtml(data.config_dir)})</span>`;
+        let dbBadge = '<span style="color:var(--text-sec)">JELLYFIN_DATABASE not configured</span>';
+        if (data.db_configured) {
+            dbBadge = data.db_connected
+                ? '<span style="color:#22c55e;font-weight:600">Backup DB connected</span>'
+                : `<span style="color:#ef4444;font-weight:600">Backup DB error: ${escapeHtml(data.db_error || 'unreachable')}</span>`;
+        }
+
+        const snaps = data.snapshots || [];
+        let listHtml = '';
+        if (!data.db_configured) {
+            listHtml = '<div style="margin-top:0.5rem">Paste a dedicated MongoDB URI above and click <b>Save Settings</b> to enable cloud snapshots, or use <b>Download Live Snapshot</b> anytime.</div>';
+        } else if (!snaps.length) {
+            listHtml = '<div style="margin-top:0.5rem">No snapshots saved in <code>JELLYFIN_DATABASE</code> yet. Click <b>Backup to DB Now</b> to create your first snapshot.</div>';
+        } else {
+            listHtml = `<div style="margin-top:0.65rem;display:grid;gap:0.45rem">` + snaps.map(s => {
+                const dt = s.uploaded_at ? new Date(s.uploaded_at).toLocaleString() : 'Unknown time';
+                return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.6rem;flex-wrap:wrap;padding:0.45rem 0.65rem;border:1px solid var(--border);border-radius:8px;background:var(--card)">
+                    <div style="min-width:0">
+                        <div style="font-weight:600;color:var(--text)">${escapeHtml(s.filename)}</div>
+                        <div style="font-size:0.74rem;color:var(--text-sec)">${escapeHtml(dt)} · ${_fmtBytes(s.size_bytes)} · ${s.file_count || 0} files</div>
+                    </div>
+                    <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+                        <a href="/api/jellyfin/backup/download?snapshot_id=${encodeURIComponent(s.id)}" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem;text-decoration:none" download><i class="fa-solid fa-download"></i></a>
+                        <button type="button" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem" onclick="restoreJellyfinSnapshot('${escapeHtml(s.id)}', '${escapeHtml(s.filename)}')"><i class="fa-solid fa-clock-rotate-left"></i> Restore</button>
+                        <button type="button" class="sess-btn" style="padding:0.35rem 0.65rem;font-size:0.75rem;color:#ef4444" onclick="deleteJellyfinSnapshot('${escapeHtml(s.id)}')"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>`;
+            }).join('') + '</div>';
+        }
+
+        box.innerHTML = `<div style="display:flex;gap:1rem;flex-wrap:wrap">${dirBadge}<span>·</span>${dbBadge}</div>${listHtml}`;
+    } catch (e) {
+        box.innerHTML = '<span style="color:#ef4444">Failed to load Jellyfin backup status.</span>';
+    }
+}
+
+async function runJellyfinBackup(btn) {
+    const msg = document.getElementById('jf-backup-msg');
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Backing up...';
+    if (msg) { msg.textContent = 'Creating SQLite-safe snapshot & uploading...'; msg.style.color = 'var(--text-sec)'; }
+    try {
+        const uri = document.getElementById('jellyfin_database')?.value.trim() || '';
+        const dir = document.getElementById('jellyfin_config_dir')?.value.trim() || '';
+        const res = await fetch('/api/jellyfin/backup/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jellyfin_database: uri, jellyfin_config_dir: dir }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Backup failed');
+        if (msg) {
+            msg.textContent = `Saved ${data.filename} (${_fmtBytes(data.size_bytes)}, ${data.file_count} files)!`;
+            msg.style.color = '#22c55e';
+        }
+        await loadJellyfinBackupStatus();
+    } catch (e) {
+        if (msg) {
+            msg.textContent = e.message || 'Backup failed.';
+            msg.style.color = '#ef4444';
+        }
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
+}
+
+async function restoreJellyfinSnapshot(snapshotId, filename) {
+    if (!confirm(`Restore Jellyfin config from ${filename}?\n\nMake sure Jellyfin is STOPPED first (docker compose stop jellyfin), then start it again after restore finishes.`)) return;
+    const msg = document.getElementById('jf-backup-msg');
+    if (msg) { msg.textContent = 'Restoring snapshot...'; msg.style.color = 'var(--text-sec)'; }
+    try {
+        let res = await fetch('/api/jellyfin/backup/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot_id: snapshotId, force: false }),
+        });
+        let data = await res.json();
+        if (res.status === 409) {
+            if (!confirm(`${data.detail}\n\nProceed anyway? (Only recommended if Jellyfin is stopped or unreachable)`)) {
+                if (msg) msg.textContent = '';
+                return;
+            }
+            res = await fetch('/api/jellyfin/backup/restore', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ snapshot_id: snapshotId, force: true }),
+            });
+            data = await res.json();
+        }
+        if (!res.ok) throw new Error(data.detail || 'Restore failed');
+        if (msg) {
+            msg.textContent = `Restored ${data.extracted_files} files from ${data.filename}! Start Jellyfin now.`;
+            msg.style.color = '#22c55e';
+        }
+    } catch (e) {
+        if (msg) {
+            msg.textContent = e.message || 'Restore failed.';
+            msg.style.color = '#ef4444';
+        }
+    }
+}
+
+async function deleteJellyfinSnapshot(snapshotId) {
+    if (!confirm('Delete this Jellyfin backup snapshot?')) return;
+    try {
+        const res = await fetch(`/api/jellyfin/backup/${encodeURIComponent(snapshotId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+            const data = await res.json();
+            throw new Error(data.detail || 'Delete failed');
+        }
+        await loadJellyfinBackupStatus();
+    } catch (e) {
+        showToast(e.message || 'Delete failed', 'error', 'Jellyfin Backup');
     }
 }
 

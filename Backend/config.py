@@ -47,5 +47,7 @@ class Telegram:
     WEBDAV_USER     = getenv("WEBDAV_USER", "")
     WEBDAV_PASSWORD = getenv("WEBDAV_PASSWORD", "")
 
-    #----- Emby / Jellyfin STRM Export
+    #----- Emby / Jellyfin STRM Export & Config Backup
     STRM_EXPORT_DIR = getenv('STRM_EXPORT_DIR', '')
+    JELLYFIN_DATABASE = getenv('JELLYFIN_DATABASE', '').strip()
+    JELLYFIN_CONFIG_DIR = getenv('JELLYFIN_CONFIG_DIR', '/jellyfin_config').strip()

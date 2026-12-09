@@ -1812,7 +1812,7 @@ async def update_settings_api(payload: dict) -> dict:
         del payload["session_secret"]
 
     #----- Type coercion and validation
-    bool_keys = {"replace_mode", "duplicate_protection", "hide_catalog", "subscription", "show_proxy_and_non_proxy_both", "mediaflow_proxy", "announce_new_content", "delete_on_metadata_fail", "better_poster_enabled", "rpdb_enabled", "spatial_poster_enabled", "fanart_enabled", "fanart_shuffle", "fanart_low_res_poster"}
+    bool_keys = {"replace_mode", "duplicate_protection", "hide_catalog", "subscription", "show_proxy_and_non_proxy_both", "mediaflow_proxy", "announce_new_content", "delete_on_metadata_fail", "better_poster_enabled", "rpdb_enabled", "spatial_poster_enabled", "fanart_enabled", "fanart_shuffle", "fanart_low_res_poster", "jellyfin_auto_backup"}
     for key in bool_keys:
         if key in payload:
             payload[key] = bool(payload[key])
@@ -1865,6 +1865,15 @@ async def update_settings_api(payload: dict) -> dict:
 
     if payload.get("fanart_enabled") and not str(payload.get("fanart_api_key") or "").strip():
         raise HTTPException(status_code=400, detail="Fanart.tv API key is required")
+
+    if "jellyfin_database" in payload:
+        jf_db = str(payload["jellyfin_database"] or "").strip()
+        if jf_db and not jf_db.startswith(("mongodb://", "mongodb+srv://")):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid Jellyfin backup database URI (must start with mongodb:// or mongodb+srv://).",
+            )
+        payload["jellyfin_database"] = jf_db
 
     if "extra_databases" in payload:
         for uri in payload["extra_databases"]:
@@ -1981,7 +1990,8 @@ async def update_settings_api(payload: dict) -> dict:
                 "admin_username", "admin_password", "session_secret", "http_proxy_url",
                 "cf_stream_url", "cf_stream_secret", "cf_stream_mode",
                 "mediaflow_password", "payment_instructions", "payment_qr_url",
-                "announcement_channel", "skip_channel"):
+                "announcement_channel", "skip_channel",
+                "jellyfin_database", "jellyfin_config_dir"):
         if key in payload and isinstance(payload[key], str):
             payload[key] = payload[key].strip()
 

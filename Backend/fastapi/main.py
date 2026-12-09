@@ -172,6 +172,8 @@ async def _startup():
     asyncio.create_task(version_check_loop())
     from Backend.helper.strm_generator import strm_auto_sync_loop
     asyncio.create_task(strm_auto_sync_loop(interval_hours=24))
+    from Backend.helper.jellyfin_backup import jellyfin_auto_backup_loop
+    asyncio.create_task(jellyfin_auto_backup_loop(interval_hours=24))
 
 
 #----- Streaming and Stremio routers

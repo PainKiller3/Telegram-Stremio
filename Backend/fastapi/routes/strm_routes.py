@@ -375,3 +375,92 @@ async def public_library_item(key: str):
         LOGGER.error(f"[Library API] Item error for {key}: {e}")
         raise HTTPException(status_code=500, detail="Failed to fetch item details.")
 
+
+# =====================================================================
+# Jellyfin Config Backup & Restore (Dedicated GridFS DB)
+# =====================================================================
+
+@router.get("/api/jellyfin/backup/status")
+async def jellyfin_backup_status_api(_: bool = Depends(require_auth)):
+    from Backend.helper.jellyfin_backup import get_jellyfin_backup_status
+    try:
+        return await get_jellyfin_backup_status()
+    except Exception as e:
+        LOGGER.error(f"[JellyfinBackup] Status error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/api/jellyfin/backup/create")
+async def jellyfin_backup_create_api(
+    payload: dict | None = None,
+    _: bool = Depends(require_auth),
+):
+    from Backend.helper.jellyfin_backup import create_jellyfin_backup
+    body = payload or {}
+    uri = (body.get("jellyfin_database") or "").strip() or None
+    cfg_dir = (body.get("jellyfin_config_dir") or "").strip() or None
+    try:
+        return await create_jellyfin_backup(uri=uri, config_dir=cfg_dir, upload_to_db=True)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        LOGGER.error(f"[JellyfinBackup] Create error: {e}")
+        raise HTTPException(status_code=500, detail=f"Backup failed: {str(e)}")
+
+
+@router.get("/api/jellyfin/backup/download")
+async def jellyfin_backup_download_api(
+    snapshot_id: str | None = Query(None),
+    live: bool = Query(False),
+    _: bool = Depends(require_auth),
+):
+    from Backend.helper.jellyfin_backup import create_jellyfin_backup, download_jellyfin_backup
+    try:
+        if live or not SettingsManager.current().jellyfin_database:
+            res = await create_jellyfin_backup(upload_to_db=False)
+            filename, data_bytes = res["filename"], res["bytes"]
+        else:
+            filename, data_bytes = await download_jellyfin_backup(snapshot_id=snapshot_id)
+
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+        return Response(content=data_bytes, media_type="application/gzip", headers=headers)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        LOGGER.error(f"[JellyfinBackup] Download error: {e}")
+        raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
+
+
+@router.post("/api/jellyfin/backup/restore")
+async def jellyfin_backup_restore_api(
+    payload: dict | None = None,
+    _: bool = Depends(require_auth),
+):
+    from Backend.helper.jellyfin_backup import restore_jellyfin_backup
+    body = payload or {}
+    snapshot_id = (body.get("snapshot_id") or "").strip() or None
+    force = bool(body.get("force", False))
+    try:
+        return await restore_jellyfin_backup(snapshot_id=snapshot_id, force=force)
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        LOGGER.error(f"[JellyfinBackup] Restore error: {e}")
+        raise HTTPException(status_code=500, detail=f"Restore failed: {str(e)}")
+
+
+@router.delete("/api/jellyfin/backup/{snapshot_id}")
+async def jellyfin_backup_delete_api(snapshot_id: str, _: bool = Depends(require_auth)):
+    from Backend.helper.jellyfin_backup import delete_jellyfin_backup
+    try:
+        await delete_jellyfin_backup(snapshot_id)
+        return {"status": "success"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        LOGGER.error(f"[JellyfinBackup] Delete error: {e}")
+        raise HTTPException(status_code=500, detail=f"Delete failed: {str(e)}")
+
+

@@ -1080,14 +1080,15 @@ Instead of mounting slow, unstable WebDAV drives or downloading heavy video file
 
 ### 🚀 Setup Instructions
 
-#### Option A: Running Emby and Telestream on the same VPS (Recommended)
-1. Open your Telestream **Web Panel** → **Settings** → **Emby & Jellyfin (.strm Support)**.
-2. Set the **Export Directory** (e.g., `/data/emby_library` or `C:\emby_media`).
-3. Click **Sync Library to Disk Now** (or make an API call to `POST /api/strm/sync`).
-4. In **Emby Server**:
-   * Add a **Movies** library pointing to `/data/emby_library/Movies`.
-   * Add a **TV Shows** library pointing to `/data/emby_library/TV Shows`.
-5. Emby will immediately populate your library with posters, backdrops, cast, and direct playback links.
+#### Option A: Running Emby / Jellyfin and Telestream on the same VPS (Recommended)
+1. If using the included `docker-compose.yaml`, both `/media/telestream_media` and `/var/lib/jellyfin/config` (`/jellyfin_config`) are already mounted automatically.
+2. Open your Telestream **Web Panel** → **Settings** → **Emby & Jellyfin (.strm Support)**.
+3. Set the **Export Directory** (e.g., `/media/telestream_media`).
+4. Click **Sync Library to Disk Now** (or make an API call to `POST /api/strm/sync`).
+5. In **Emby / Jellyfin Server**:
+   * Add a **Movies** library pointing to `/media/telestream_media/Movies`.
+   * Add a **TV Shows** library pointing to `/media/telestream_media/TV Shows`.
+6. Jellyfin / Emby will immediately populate your library with posters, backdrops, cast, and direct playback links.
 
 #### Option B: Remote Emby Server
 If Emby is running on a different machine or PC:
@@ -1146,6 +1147,30 @@ For users who set a Recovery PIN during signup:
 2. Enter your **Username**, your **Recovery PIN**, and your **New Password**.
 3. The password updates immediately and redirects directly to the media player login screen!
 *(Admin accounts are automatically protected from being reset via the public web page).*
+
+#### 🗄️ Jellyfin Config Backup & VPS Migration (`JELLYFIN_DATABASE`)
+Never re-create Jellyfin users, API keys, libraries, or deal with *"Server Mismatch"* warnings when moving to a new VPS:
+
+1. Create a separate free MongoDB cluster/project (or database URI) and paste it into **Settings → Emby & Jellyfin → Jellyfin Backup Database URI** (or set `JELLYFIN_DATABASE` in `config.env`).
+2. Keep **Jellyfin Config Directory** set to `/jellyfin_config` (already mapped from `/var/lib/jellyfin/config` in `docker-compose.yaml`).
+3. Click **Backup to DB Now** or enable **Auto-Backup Daily (keeps latest 3 snapshots)**:
+   * Uses Python's online SQLite backup API on live databases (`jellyfin.db`, `library.db`) without stopping Jellyfin.
+   * Preserves users, passwords, API keys, watch history, XML settings, plugins, and Server ID (`device.txt`), while skipping bloated caches/logs/metadata images (~2–15 MB).
+   * Download snapshots anytime via **Download Live Snapshot (`.tar.gz`)**.
+
+**Restoring on a new VPS:**
+1. Stop Jellyfin so SQLite files are not overwritten while locked:
+   ```bash
+   docker compose stop jellyfin
+   ```
+2. Click **Restore** on your snapshot in **Settings → Emby & Jellyfin**, or run via CLI:
+   ```bash
+   docker compose exec telegram-stremio uv run -m Backend.helper.jellyfin_backup restore
+   ```
+3. Start Jellyfin again:
+   ```bash
+   docker compose start jellyfin
+   ```
 
 ---
 

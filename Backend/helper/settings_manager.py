@@ -42,6 +42,9 @@ _DEFAULTS: Dict[str, Any] = {
     "emby_public_url": "",
     "emby_api_key": "",
     "emby_public_signup": False,
+    "jellyfin_database": "",
+    "jellyfin_config_dir": "/jellyfin_config",
+    "jellyfin_auto_backup": False,
     "multi_tokens": [],
     "helper_tokens": [],
     "extra_databases": [],
@@ -97,6 +100,8 @@ def _seed_from_env() -> Dict[str, Any]:
         "extra_databases":              list(Telegram.DATABASE[2:]) if len(Telegram.DATABASE) > 2 else [],
         "strm_export_dir":              getattr(Telegram, "STRM_EXPORT_DIR", "") or "",
         "strm_default_token":           "",
+        "jellyfin_database":            getattr(Telegram, "JELLYFIN_DATABASE", "") or "",
+        "jellyfin_config_dir":          getattr(Telegram, "JELLYFIN_CONFIG_DIR", "/jellyfin_config") or "/jellyfin_config",
     })
     return seed
 
@@ -264,6 +269,20 @@ class Settings:
     @property
     def emby_public_signup(self) -> bool:
         return bool(self._d.get("emby_public_signup", False))
+
+    @property
+    def jellyfin_database(self) -> str:
+        val = str(self._d.get("jellyfin_database") or "").strip()
+        return val or str(getattr(Telegram, "JELLYFIN_DATABASE", "") or "").strip()
+
+    @property
+    def jellyfin_config_dir(self) -> str:
+        val = str(self._d.get("jellyfin_config_dir") or "").strip()
+        return val or str(getattr(Telegram, "JELLYFIN_CONFIG_DIR", "/jellyfin_config") or "/jellyfin_config").strip()
+
+    @property
+    def jellyfin_auto_backup(self) -> bool:
+        return bool(self._d.get("jellyfin_auto_backup", False))
 
     @property
     def payment_instructions(self) -> str:
