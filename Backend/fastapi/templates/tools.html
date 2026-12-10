@@ -106,6 +106,63 @@
     background: color-mix(in srgb, var(--bg) 60%, transparent); border: 1px solid var(--border);
     border-radius: 0.75rem; padding: 0.45rem 0.8rem; color: var(--text); outline: none; font-size: 0.85rem;
 }
+.tool-select-wrap { position: relative; display: inline-block; max-width: 100%; }
+.tool-select-btn {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 0.65rem;
+    width: 100%; min-width: 220px; padding: 0.58rem 1rem;
+    border-radius: 9999px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text);
+    font-size: 0.86rem; font-weight: 500; line-height: 1.25;
+    cursor: pointer; outline: none;
+    transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+}
+.tool-select-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: var(--card-high);
+}
+.tool-select-wrap.open .tool-select-btn,
+.tool-select-btn:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--ring);
+}
+.tool-select-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.tool-select-btn .ts-left { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.tool-select-btn .ts-icon { color: var(--primary); font-size: 0.82rem; flex-shrink: 0; }
+.tool-select-btn .ts-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-select-btn .ts-chev { color: var(--text-sec); font-size: 0.72rem; flex-shrink: 0; transition: transform 0.18s var(--ease); }
+.tool-select-wrap.open .ts-chev { transform: rotate(180deg); color: var(--primary); }
+
+.tool-select-wrap.compact .tool-select-btn {
+    min-width: 112px; padding: 0.45rem 0.85rem;
+    border-radius: 0.75rem; font-size: 0.85rem;
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+
+.tool-select-menu {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 45;
+    min-width: max(100%, 240px); max-width: calc(100vw - 2.5rem);
+    background: var(--card-high); border: 1px solid var(--border);
+    border-radius: 0.9rem; padding: 0.35rem;
+    box-shadow: var(--shadow-strong);
+    display: none; flex-direction: column; gap: 0.2rem;
+}
+.tool-select-wrap.compact .tool-select-menu { min-width: max(100%, 160px); }
+.tool-select-wrap.open .tool-select-menu { display: flex; }
+
+.tool-select-opt {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    width: 100%; padding: 0.52rem 0.7rem; border: 0; border-radius: 0.65rem;
+    background: transparent; color: var(--text); text-align: left;
+    cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.tool-select-opt:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tool-select-opt.active { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.tool-select-opt .tso-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.tool-select-opt .tso-title { font-size: 0.84rem; font-weight: 600; line-height: 1.25; }
+.tool-select-opt.active .tso-title { color: var(--primary); }
+.tool-select-opt .tso-desc { font-size: 0.72rem; color: var(--text-sec); line-height: 1.25; }
+.tool-select-opt .tso-check { font-size: 0.75rem; color: var(--primary); opacity: 0; flex-shrink: 0; }
+.tool-select-opt.active .tso-check { opacity: 1; }
 .lq-warn { color: var(--warn); font-size: 0.72rem; font-weight: 600; }
 .lq-file { display: flex; align-items: center; gap: 0.5rem; padding-left: 1.25rem; font-size: 0.85rem; flex-wrap: wrap; }
 .divider { border: none; border-top: 1px solid var(--border); margin: 1.25rem 0; }
@@ -487,6 +544,10 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap mb-2">
+            <select id="dup-mode" data-icon="fa-sliders" aria-label="Duplicate scan mode" hidden>
+                <option value="exact" data-desc="Match quality, filename & file size">Exact File (quality + name + size)</option>
+                <option value="resolution" data-desc="Group all releases sharing a resolution">Same Resolution (all releases)</option>
+            </select>
             <button class="btn btn-primary" id="dup-start-btn" onclick="startDuplicateCheck()">
                 <i class="fa-solid fa-magnifying-glass"></i> Scan for duplicates
             </button>
@@ -564,12 +625,12 @@
         <hr class="divider">
 
         <div class="flex items-center gap-2 flex-wrap mb-3">
-            <select class="lq-input" id="lq-filter" style="max-width:9rem" onchange="renderLowQualityList()">
-                <option value="">All</option>
-                <option value="CAM">CAM</option>
-                <option value="TS">TS</option>
-                <option value="TC">TC</option>
-                <option value="SCR">SCR</option>
+            <select class="lq-input" id="lq-filter" data-compact="true" data-icon="fa-filter" aria-label="Filter low-quality type" style="max-width:9rem" onchange="renderLowQualityList()">
+                <option value="">All types</option>
+                <option value="CAM" data-desc="Camcorder / theater rip">CAM</option>
+                <option value="TS" data-desc="Telesync capture">TS</option>
+                <option value="TC" data-desc="Telecine transfer">TC</option>
+                <option value="SCR" data-desc="Screener release">SCR</option>
             </select>
             <input class="lq-input" id="lq-search" type="text" placeholder="Search title…" style="max-width:16rem" oninput="renderLowQualityList()">
             <label class="flex items-center gap-2 text-sm">
@@ -1156,8 +1217,13 @@ async function purgeDeadLinks() {
 
 /* ─────────────── Duplicate check & cleanup ─────────────── */
 async function startDuplicateCheck() {
+    const mode = document.getElementById('dup-mode')?.value || 'exact';
     try {
-        const res = await fetch('/api/admin/tools/duplicates/start', { method: 'POST' });
+        const res = await fetch('/api/admin/tools/duplicates/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode })
+        });
         const data = await res.json();
         if (res.ok) {
             showToast('Duplicate scan started.', 'success', 'Duplicates');
@@ -1203,19 +1269,27 @@ function renderDup(s) {
 
     const startBtn = document.getElementById('dup-start-btn');
     const cancelBtn = document.getElementById('dup-cancel-btn');
+    const modeEl = document.getElementById('dup-mode');
+    const modeLabel = s.mode === 'resolution' ? 'Same Resolution' : 'Exact File';
+    if (modeEl && s.mode && !s.is_running && !modeEl._tsWrap?.classList.contains('open')) {
+        modeEl.value = s.mode;
+    }
     if (s.is_running) {
         startBtn.disabled = true; cancelBtn.disabled = false;
-        document.getElementById('dup-current').textContent = `Scanning… ${s.scanned || 0} titles checked`;
+        if (modeEl) modeEl.disabled = true;
+        document.getElementById('dup-current').textContent = `Scanning (${modeLabel})… ${s.scanned || 0} titles checked`;
     } else {
         startBtn.disabled = false; cancelBtn.disabled = true;
+        if (modeEl) modeEl.disabled = false;
         document.getElementById('dup-current').textContent =
-            status === 'completed' ? `Done — ${s.group_count || 0} duplicate group(s) found.` :
+            status === 'completed' ? `Done (${modeLabel}) — ${s.group_count || 0} duplicate group(s) found.` :
             status === 'cancelled' ? 'Stopped.' :
             status === 'error' ? 'Scan failed.' : 'No scan running';
         if (dupTimer && ['completed','cancelled','error','idle'].includes(status)) {
             clearInterval(dupTimer); dupTimer = null;
         }
     }
+    syncToolSelect(modeEl);
 
     renderDupPurge(s);
     dupGroups = s.groups || [];
@@ -1872,6 +1946,118 @@ function renderReviewJob(key, s) {
             <div class="text-xs" style="color:var(--text-sec)">${escapeHtml(e.text || '')}</div></div>`;
     }).join('') : '';
 }
+
+/* ─────────────── Custom dropdowns ─────────────── */
+function syncToolSelect(sel) {
+    if (!sel || !sel._tsSync) return;
+    sel._tsSync();
+}
+
+function initToolSelect(sel) {
+    if (!sel || sel._tsWrap) return;
+    sel.hidden = true;
+    const wrap = document.createElement('div');
+    wrap.className = 'tool-select-wrap' + (sel.dataset.compact === 'true' ? ' compact' : '');
+    const iconCls = sel.dataset.icon || '';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tool-select-btn';
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-expanded', 'false');
+    if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+    btn.innerHTML =
+        `<span class="ts-left">` +
+        (iconCls ? `<i class="fa-solid ${escapeHtmlAttr(iconCls)} ts-icon"></i>` : '') +
+        `<span class="ts-label"></span></span>` +
+        `<i class="fa-solid fa-chevron-down ts-chev"></i>`;
+
+    const menu = document.createElement('div');
+    menu.className = 'tool-select-menu';
+    menu.setAttribute('role', 'listbox');
+
+    const closeAll = (except) => {
+        document.querySelectorAll('.tool-select-wrap.open').forEach(w => {
+            if (w !== except) {
+                w.classList.remove('open');
+                w.querySelector('.tool-select-btn')?.setAttribute('aria-expanded', 'false');
+            }
+        });
+    };
+
+    const sync = () => {
+        const cur = sel.options[sel.selectedIndex] || sel.options[0];
+        btn.querySelector('.ts-label').textContent = cur ? cur.textContent : '';
+        btn.disabled = !!sel.disabled;
+        if (btn.disabled && wrap.classList.contains('open')) {
+            wrap.classList.remove('open');
+            btn.setAttribute('aria-expanded', 'false');
+        }
+        menu.querySelectorAll('.tool-select-opt').forEach(o => {
+            const active = o.dataset.value === sel.value;
+            o.classList.toggle('active', active);
+            o.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+    };
+
+    Array.from(sel.options).forEach(opt => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'tool-select-opt';
+        item.setAttribute('role', 'option');
+        item.dataset.value = opt.value;
+        const desc = opt.dataset.desc || '';
+        item.innerHTML =
+            `<span class="tso-text"><span class="tso-title">${escapeHtml(opt.textContent)}</span>` +
+            (desc ? `<span class="tso-desc">${escapeHtml(desc)}</span>` : '') +
+            `</span><i class="fa-solid fa-check tso-check"></i>`;
+        item.addEventListener('click', () => {
+            const changed = sel.value !== opt.value;
+            sel.value = opt.value;
+            sync();
+            wrap.classList.remove('open');
+            btn.setAttribute('aria-expanded', 'false');
+            if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        menu.appendChild(item);
+    });
+
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (sel.disabled) return;
+        const willOpen = !wrap.classList.contains('open');
+        closeAll(wrap);
+        wrap.classList.toggle('open', willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+    sel._tsWrap = wrap;
+    sel._tsSync = sync;
+    sync();
+}
+
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.tool-select-wrap')) {
+        document.querySelectorAll('.tool-select-wrap.open').forEach(w => {
+            w.classList.remove('open');
+            w.querySelector('.tool-select-btn')?.setAttribute('aria-expanded', 'false');
+        });
+    }
+});
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        document.querySelectorAll('.tool-select-wrap.open').forEach(w => {
+            w.classList.remove('open');
+            w.querySelector('.tool-select-btn')?.setAttribute('aria-expanded', 'false');
+        });
+    }
+});
+
+initToolSelect(document.getElementById('dup-mode'));
+initToolSelect(document.getElementById('lq-filter'));
 
 /* ─────────────── Init ─────────────── */
 loadManualSession();
