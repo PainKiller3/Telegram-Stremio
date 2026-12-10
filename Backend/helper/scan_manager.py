@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -616,6 +617,7 @@ class DbCheckManager:
             elapsed = max(0.0, end - s["started_at"])
         return {
             "status": s["status"],
+            "mode": s.get("mode", "exact"),
             "is_running": s["status"] == "running",
             "checked": s["checked"],
             "alive": s["alive"],
@@ -814,9 +816,10 @@ class DuplicateManager:
         self.state: Dict[str, Any] = self._blank_state()
 
     @staticmethod
-    def _blank_state() -> Dict[str, Any]:
+    def _blank_state(mode: str = "exact") -> Dict[str, Any]:
         return {
             "status": "idle",
+            "mode": mode if mode in ("exact", "resolution") else "exact",
             "scanned": 0,
             "groups": [],
             "duplicate_count": 0,
@@ -858,6 +861,7 @@ class DuplicateManager:
 
         return {
             "status": s["status"],
+            "mode": s.get("mode", "exact"),
             "is_running": s["status"] == "running",
             "scanned": s["scanned"],
             "group_count": len(s["groups"]),
@@ -876,13 +880,14 @@ class DuplicateManager:
             "purge_eta": _fmt_elapsed(p_eta) if p_eta else "—",
         }
 
-    async def start(self) -> Dict[str, Any]:
+    async def start(self, mode: str = "exact") -> Dict[str, Any]:
         async with self._lock:
             if self.state["status"] == "running":
                 return {"ok": False, "message": "A duplicate scan is already running."}
             if self.state.get("purge_status") == "running":
                 return {"ok": False, "message": "A cleanup is currently running."}
-            self.state = self._blank_state()
+            scan_mode = "resolution" if mode == "resolution" else "exact"
+            self.state = self._blank_state(scan_mode)
             self.state["status"] = "running"
             self.state["started_at"] = _now()
             self._cancel = False
@@ -894,6 +899,25 @@ class DuplicateManager:
             return {"ok": False, "message": "No duplicate scan is currently running."}
         self._cancel = True
         return {"ok": True, "message": "Stop requested."}
+
+    @staticmethod
+    def _normalize_title_key(title_str: str) -> str:
+        clean = re.sub(r"\.(mkv|mp4|avi|mov|flv|wmv|ts)$", "", str(title_str or ""), flags=re.IGNORECASE)
+        clean = re.sub(r"[\.\-_\+\[\]\(\)\{\}\:,]", " ", clean)
+        return re.sub(r"\s+", " ", clean).strip().lower()
+
+    @staticmethod
+    def _extract_resolution(quality_val: Any, filename: str) -> str:
+        raw = str(quality_val or "").strip().lower()
+        if raw in ("4k", "uhd"):
+            return "2160p"
+        if raw and raw not in ("unknown", "hd"):
+            return raw
+        match = re.search(r"\b(2160p|4k|uhd|1440p|1080p|720p|576p|480p|360p)\b", str(filename or ""), re.IGNORECASE)
+        if match:
+            res = match.group(1).lower()
+            return "2160p" if res in ("4k", "uhd") else res
+        return raw or "unknown"
 
     #----- Group a telegram list by (quality, name, size); record groups with 2+ entries
     def _collect(self, qualities: List[dict], label: str, media_type: str, gid: int) -> int:
@@ -922,10 +946,42 @@ class DuplicateManager:
     async def _run(self) -> None:
         db = self._db
         s = self.state
+        mode = s.get("mode", "exact")
         try:
             gid = 0
-            for i in range(1, db.current_db_index + 1):
-                storage = db.dbs.get(f"storage_{i}")
+            res_buckets: Dict[tuple, Dict[str, Any]] = {}
+            storage_keys = sorted(
+                [k for k in db.dbs.keys() if k.startswith("storage_")],
+                key=lambda k: int(k.split("_")[1]) if k.split("_")[1].isdigit() else 0,
+            )
+
+            def _parent_id_key(doc: dict) -> str:
+                imdb_id = str(doc.get("imdb_id") or "").strip()
+                tmdb_id = doc.get("tmdb_id")
+                title = doc.get("title") or doc.get("title_english") or "Unknown"
+                year = str(doc.get("release_year") or "").strip()
+                if imdb_id:
+                    key = f"imdb:{imdb_id}"
+                elif tmdb_id is not None and str(tmdb_id).strip():
+                    key = f"tmdb:{tmdb_id}"
+                else:
+                    key = f"title:{self._normalize_title_key(title)}"
+                return f"{key}:{year}" if year else key
+
+            def _collect_resolution(qualities: List[dict], media_type: str, pid: str, sn: Optional[int], en: Optional[int], label: str) -> None:
+                for q in qualities:
+                    if not q.get("id"):
+                        continue
+                    res = self._extract_resolution(q.get("quality"), q.get("name") or label)
+                    bkey = (media_type, pid, sn, en, res)
+                    bucket = res_buckets.setdefault(
+                        bkey,
+                        {"title": label, "quality": res, "media_type": media_type, "entries": []},
+                    )
+                    bucket["entries"].append({"id": q["id"], "name": q.get("name"), "size": q.get("size")})
+
+            for db_key in storage_keys:
+                storage = db.dbs.get(db_key)
                 if storage is None:
                     continue
 
@@ -935,21 +991,45 @@ class DuplicateManager:
                     s["scanned"] += 1
                     year = movie.get("release_year")
                     label = f"{movie.get('title') or 'Unknown'}{f' ({year})' if year else ''}"
-                    gid = self._collect(movie.get("telegram", []), label, "movie", gid)
+                    if mode == "resolution":
+                        _collect_resolution(movie.get("telegram", []), "movie", _parent_id_key(movie), None, None, label)
+                    else:
+                        gid = self._collect(movie.get("telegram", []), label, "movie", gid)
 
                 async for show in storage["tv"].find({}):
                     if self._cancel:
                         break
                     s["scanned"] += 1
                     title = show.get("title") or "Unknown"
+                    pid = _parent_id_key(show)
                     for season in show.get("seasons", []):
+                        sn = season.get("season_number", 0)
                         for ep in season.get("episodes", []):
-                            label = f"{title} S{season.get('season_number', 0):02d}E{ep.get('episode_number', 0):02d}"
-                            gid = self._collect(ep.get("telegram", []), label, "tv", gid)
+                            en = ep.get("episode_number", 0)
+                            label = f"{title} S{sn:02d}E{en:02d}"
+                            if mode == "resolution":
+                                _collect_resolution(ep.get("telegram", []), "tv", pid, sn, en, label)
+                            else:
+                                gid = self._collect(ep.get("telegram", []), label, "tv", gid)
+
+            if mode == "resolution" and not self._cancel:
+                for bucket in res_buckets.values():
+                    items = bucket["entries"]
+                    if len(items) < 2:
+                        continue
+                    gid += 1
+                    s["groups"].append({
+                        "group_id": gid,
+                        "title": bucket["title"],
+                        "quality": bucket["quality"],
+                        "media_type": bucket["media_type"],
+                        "entries": items,
+                    })
+                    s["duplicate_count"] += len(items) - 1
 
             s["status"] = "cancelled" if self._cancel else "completed"
             s["finished_at"] = _now()
-            LOGGER.info(f"[Duplicates] {s['status']} — {len(s['groups'])} group(s), {s['duplicate_count']} redundant")
+            LOGGER.info(f"[Duplicates] ({mode}) {s['status']} — {len(s['groups'])} group(s), {s['duplicate_count']} redundant")
         except asyncio.CancelledError:
             s["status"] = "cancelled"
             s["finished_at"] = _now()

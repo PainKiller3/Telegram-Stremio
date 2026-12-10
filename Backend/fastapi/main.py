@@ -864,8 +864,8 @@ async def tools_purge_dead_links(payload: dict | None = None, _: bool = Depends(
     return await purge_dead_links_api(payload)
 
 @app.post("/api/admin/tools/duplicates/start")
-async def tools_duplicates_start(_: bool = Depends(require_auth)):
-    return await start_duplicate_check_api()
+async def tools_duplicates_start(payload: dict | None = None, _: bool = Depends(require_auth)):
+    return await start_duplicate_check_api(payload)
 
 @app.post("/api/admin/tools/duplicates/cancel")
 async def tools_duplicates_cancel(_: bool = Depends(require_auth)):

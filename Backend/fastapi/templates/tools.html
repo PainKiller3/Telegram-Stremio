@@ -474,6 +474,10 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap mb-2">
+            <select id="dup-mode" class="s-input" style="width:auto;min-width:210px;padding:0.45rem 0.75rem;font-size:0.85rem">
+                <option value="exact">Exact File (quality + name + size)</option>
+                <option value="resolution">Same Resolution (all releases)</option>
+            </select>
             <button class="btn btn-primary" id="dup-start-btn" onclick="startDuplicateCheck()">
                 <i class="fa-solid fa-magnifying-glass"></i> Scan for duplicates
             </button>
@@ -1018,8 +1022,13 @@ async function purgeDeadLinks() {
 
 /* ─────────────── Duplicate check & cleanup ─────────────── */
 async function startDuplicateCheck() {
+    const mode = document.getElementById('dup-mode')?.value || 'exact';
     try {
-        const res = await fetch('/api/admin/tools/duplicates/start', { method: 'POST' });
+        const res = await fetch('/api/admin/tools/duplicates/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode })
+        });
         const data = await res.json();
         if (res.ok) {
             showToast('Duplicate scan started.', 'success', 'Duplicates');
@@ -1065,13 +1074,20 @@ function renderDup(s) {
 
     const startBtn = document.getElementById('dup-start-btn');
     const cancelBtn = document.getElementById('dup-cancel-btn');
+    const modeEl = document.getElementById('dup-mode');
+    const modeLabel = s.mode === 'resolution' ? 'Same Resolution' : 'Exact File';
+    if (modeEl && s.mode && !s.is_running && document.activeElement !== modeEl) {
+        modeEl.value = s.mode;
+    }
     if (s.is_running) {
         startBtn.disabled = true; cancelBtn.disabled = false;
-        document.getElementById('dup-current').textContent = `Scanning… ${s.scanned || 0} titles checked`;
+        if (modeEl) modeEl.disabled = true;
+        document.getElementById('dup-current').textContent = `Scanning (${modeLabel})… ${s.scanned || 0} titles checked`;
     } else {
         startBtn.disabled = false; cancelBtn.disabled = true;
+        if (modeEl) modeEl.disabled = false;
         document.getElementById('dup-current').textContent =
-            status === 'completed' ? `Done — ${s.group_count || 0} duplicate group(s) found.` :
+            status === 'completed' ? `Done (${modeLabel}) — ${s.group_count || 0} duplicate group(s) found.` :
             status === 'cancelled' ? 'Stopped.' :
             status === 'error' ? 'Scan failed.' : 'No scan running';
         if (dupTimer && ['completed','cancelled','error','idle'].includes(status)) {

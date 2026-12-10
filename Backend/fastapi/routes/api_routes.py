@@ -2336,8 +2336,9 @@ async def dbcheck_status_api() -> dict:
 
 
 #----- ── Duplicate check & cleanup ──
-async def start_duplicate_check_api() -> dict:
-    result = await duplicate_manager.start()
+async def start_duplicate_check_api(payload: dict | None = None) -> dict:
+    mode = (payload or {}).get("mode", "exact")
+    result = await duplicate_manager.start(mode=mode)
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("message", "Could not start duplicate scan."))
     return {"status": "success", **result}
