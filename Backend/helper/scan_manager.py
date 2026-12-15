@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from pyrogram.errors import FloodWait, ChannelPrivate, ChatAdminRequired
 
+from Backend.helper.database import invalidate_webdav_cache
 from Backend.logger import LOGGER
 from Backend.helper.encrypt import encode_string, decode_string
 from Backend.helper.manual_add import stamp_caption_with_id
@@ -481,6 +482,8 @@ class ScanManager:
             metadata_info = await metadata(
                 clean_filename(title), channel_int, msg_id,
                 override_id=extract_default_id(caption_with_links(message)),
+                video_height=getattr(message.video, "height", None) if message.video else None,
+                video_width=getattr(message.video, "width", None) if message.video else None,
             )
         except Exception as e:
             LOGGER.warning(f"[ScanManager] Metadata exception for msg {msg_id}: {e}")
@@ -579,6 +582,8 @@ class ScanManager:
                         await storage["tv"].replace_one({"_id": tv["_id"]}, tv)
                     else:
                         await storage["tv"].delete_one({"_id": tv["_id"]})
+        if purged:
+            invalidate_webdav_cache()
         return purged
 
 
