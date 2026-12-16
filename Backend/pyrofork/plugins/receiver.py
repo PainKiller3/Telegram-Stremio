@@ -75,48 +75,56 @@ def _finalize_title(title: str, metadata_info: dict) -> str:
 #----- Serialize DB inserts from the queue and trigger catalog sync
 async def process_file():
     while True:
-        metadata_info, channel, msg_id, size, raw_size, title, stamp = await file_queue.get()
-        insert_status: dict = {}
-        async with db_lock:
-            updated_id = await db.insert_media(metadata_info, channel=channel, msg_id=msg_id, size=size, raw_size=raw_size, name=title, status=insert_status)
-            if updated_id:
-                LOGGER.info(f"{metadata_info['media_type']} updated with ID: {updated_id}")
-            else:
-                LOGGER.info("Update failed due to validation errors.")
-
-        if updated_id and insert_status.get("duplicate_skipped"):
-            LOGGER.info(f"Duplicate protection: deleting duplicate message {msg_id} from channel {channel}.")
-            create_task(delete_message(int(f"-100{channel}"), msg_id))
+        item = await file_queue.get()
+        #----- One bad file must never kill the single ingestion worker
+        try:
+            await _process_one(*item)
+        except Exception:
+            LOGGER.exception(f"Ingestion failed for queued file (channel={item[1]}, msg={item[2]}); continuing.")
+        finally:
             file_queue.task_done()
-            continue
 
+
+async def _process_one(metadata_info, channel, msg_id, size, raw_size, title, stamp):
+    insert_status: dict = {}
+    async with db_lock:
+        updated_id = await db.insert_media(metadata_info, channel=channel, msg_id=msg_id, size=size, raw_size=raw_size, name=title, status=insert_status)
         if updated_id:
-            if stamp:
-                create_task(stamp_caption_with_id(stamp, metadata_info))
-            start_single_media_catalog_sync(
-                db,
-                tmdb_id=metadata_info.get("tmdb_id"),
+            LOGGER.info(f"{metadata_info.get('media_type')} updated with ID: {updated_id}")
+        else:
+            LOGGER.info("Update failed due to validation errors.")
+
+    if updated_id and insert_status.get("duplicate_skipped"):
+        LOGGER.info(f"Duplicate protection: deleting duplicate message {msg_id} from channel {channel}.")
+        create_task(delete_message(int(f"-100{channel}"), msg_id))
+        return
+
+    if updated_id:
+        if stamp:
+            create_task(stamp_caption_with_id(stamp, metadata_info))
+        start_single_media_catalog_sync(
+            db,
+            tmdb_id=metadata_info.get("tmdb_id"),
+            media_type=metadata_info.get("media_type"),
+        )
+        try:
+            from Backend.helper.strm_generator import sync_single_media_strm
+            create_task(sync_single_media_strm(
                 media_type=metadata_info.get("media_type"),
-            )
-            try:
-                from Backend.helper.strm_generator import sync_single_media_strm
-                create_task(sync_single_media_strm(
-                    media_type=metadata_info.get("media_type"),
-                    tmdb_id=metadata_info.get("tmdb_id"),
-                ))
-            except Exception as _strm_err:
-                LOGGER.debug(f"[STRM] Instant sync hook error: {_strm_err}")
-            if metadata_info.get("media_type") == "tv":
-                for sn in (insert_status.get("new_seasons") or []):
-                    announce_new_media({**metadata_info, "season_number": sn})
-            else:
-                announce_new_media(metadata_info)
-            create_task(auto_fulfill(
                 tmdb_id=metadata_info.get("tmdb_id"),
-                imdb_id=metadata_info.get("imdb_id"),
-                media_type=metadata_info.get("media_type"),
             ))
-        file_queue.task_done()
+        except Exception as _strm_err:
+            LOGGER.debug(f"[STRM] Instant sync hook error: {_strm_err}")
+        if metadata_info.get("media_type") == "tv":
+            for sn in (insert_status.get("new_seasons") or []):
+                announce_new_media({**metadata_info, "season_number": sn})
+        else:
+            announce_new_media(metadata_info)
+        create_task(auto_fulfill(
+            tmdb_id=metadata_info.get("tmdb_id"),
+            imdb_id=metadata_info.get("imdb_id"),
+            media_type=metadata_info.get("media_type"),
+        ))
 
 
 create_task(process_file())
