@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import hmac
 import re
 from datetime import datetime
 from typing import Optional
@@ -41,8 +42,13 @@ def _norm_type(media_type: str) -> str:
     return "tv" if media_type in ("tv", "series") else "movie"
 
 
+#----- HMAC with the app's session secret so stored hashes cannot be brute-forced back to IPs
 def _hash_ip(ip: str) -> str:
-    return hashlib.sha256((ip or "unknown").encode()).hexdigest()[:16]
+    try:
+        key = SettingsManager.current().session_secret
+    except Exception:
+        key = ""
+    return hmac.new((key or "telegram-stremio").encode(), (ip or "unknown").encode(), hashlib.sha256).hexdigest()[:16]
 
 
 def _poster(path: str) -> str:
