@@ -205,16 +205,37 @@ async def _is_jellyfin_running() -> bool:
         return False
 
 
+def _field(doc: Any, *names: str, default: Any = None) -> Any:
+    for name in names:
+        if isinstance(doc, dict):
+            if name in doc and doc[name] is not None:
+                return doc[name]
+        else:
+            val = getattr(doc, name, None)
+            if val is not None:
+                return val
+    return default
+
+
 def _format_grid_doc(doc: Any) -> dict:
-    meta = getattr(doc, "metadata", None) or {}
-    upload_dt = getattr(doc, "upload_date", None)
-    if upload_dt and upload_dt.tzinfo is None:
-        upload_dt = upload_dt.replace(tzinfo=timezone.utc)
+    doc_id = _field(doc, "_id")
+    filename = _field(doc, "filename", default="jellyfin-backup.tar.gz")
+    length = _field(doc, "length", default=0)
+    meta = _field(doc, "metadata", default={}) or {}
+    upload_dt = _field(doc, "upload_date", "uploadDate")
+    if isinstance(upload_dt, datetime):
+        if upload_dt.tzinfo is None:
+            upload_dt = upload_dt.replace(tzinfo=timezone.utc)
+        uploaded_iso = upload_dt.isoformat()
+    elif upload_dt:
+        uploaded_iso = str(upload_dt)
+    else:
+        uploaded_iso = meta.get("created_at")
     return {
-        "id": str(doc._id),
-        "filename": doc.filename,
-        "size_bytes": int(getattr(doc, "length", 0) or 0),
-        "uploaded_at": upload_dt.isoformat() if upload_dt else meta.get("created_at"),
+        "id": str(doc_id),
+        "filename": filename,
+        "size_bytes": int(length or 0),
+        "uploaded_at": uploaded_iso,
         "file_count": meta.get("file_count", 0),
         "db_files": meta.get("db_files", []),
     }
@@ -314,11 +335,14 @@ async def create_jellyfin_backup(
         all_docs = await cursor.to_list(length=50)
         pruned = 0
         for stale in all_docs[MAX_BACKUPS:]:
+            stale_id = _field(stale, "_id")
+            if stale_id is None:
+                continue
             try:
-                await bucket.delete(stale._id)
+                await bucket.delete(stale_id)
                 pruned += 1
             except Exception as e:
-                LOGGER.warning(f"[JellyfinBackup] Failed pruning old snapshot {stale._id}: {e}")
+                LOGGER.warning(f"[JellyfinBackup] Failed pruning old snapshot {stale_id}: {e}")
 
         LOGGER.info(
             f"[JellyfinBackup] Saved snapshot '{filename}' ({len(archive_bytes)} bytes, "
@@ -361,9 +385,11 @@ async def download_jellyfin_backup(
                 raise FileNotFoundError("No Jellyfin backups stored in JELLYFIN_DATABASE yet.")
             target = docs[0]
 
+        target_id = _field(target, "_id")
+        target_name = _field(target, "filename", default="jellyfin-backup.tar.gz")
         out = io.BytesIO()
-        await bucket.download_to_stream(target._id, out)
-        return target.filename, out.getvalue()
+        await bucket.download_to_stream(target_id, out)
+        return target_name, out.getvalue()
     finally:
         client.close()
 
