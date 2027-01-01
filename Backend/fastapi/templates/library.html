@@ -170,8 +170,9 @@ button, input, select { font: inherit; color: inherit; }
   justify-content: center;
   font-size: 12px;
 }
-.filter-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.filter-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.filter-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.filter-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.filter-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
 .seg-group { display: inline-flex; padding: 4px; gap: 3px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); }
 .seg-group button {
   padding: 6px 14px;
@@ -189,9 +190,13 @@ button, input, select { font: inherit; color: inherit; }
 
 .chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip {
-  padding: 6px 13px;
-  border-radius: 9999px;
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: 500;
   border: 1px solid var(--border);
   background: var(--card);
@@ -201,29 +206,131 @@ button, input, select { font: inherit; color: inherit; }
 }
 .chip:hover { border-color: var(--line-2); color: var(--text); }
 .chip.active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.chip-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+.chip.active .chip-dot { opacity: 1; }
 
-.sort-select {
-  -webkit-appearance: none;
-  appearance: none;
-  background-color: var(--card);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 14px;
-  padding: 8px 34px 8px 14px;
+/* Custom Theme-Matched Library Dropdowns */
+.lib-dd { position: relative; display: inline-block; }
+.lib-dd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 38px;
+  padding: 0 13px;
   border-radius: 10px;
   border: 1px solid var(--border);
+  background: var(--card);
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
-  outline: none;
   cursor: pointer;
-  transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
-  height: 38px;
+  white-space: nowrap;
+  transition: border-color .15s var(--ease), background .15s var(--ease), color .15s var(--ease);
 }
-.sort-select:hover { border-color: var(--line-2); }
-.sort-select:focus { border-color: var(--primary); }
-.sort-select option { background-color: var(--card); color: var(--text); }
+.lib-dd-btn:hover { border-color: var(--line-2); background: var(--card-high); }
+.lib-dd.open .lib-dd-btn,
+.lib-dd-btn:focus-visible { outline: none; border-color: var(--primary); }
+.lib-dd.has-value .lib-dd-btn {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+}
+.lib-dd-btn .dd-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.lib-dd-btn .dd-icon { font-size: 13px; color: var(--text-sec); }
+.lib-dd.has-value .dd-icon { color: var(--primary); }
+.lib-dd-btn .dd-chev { font-size: 11px; color: var(--text-sec); transition: transform .18s var(--ease); }
+.lib-dd.open .dd-chev { transform: rotate(180deg); color: var(--primary); }
+
+.lib-dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 220px;
+  max-width: calc(100vw - 36px);
+  background: var(--card-high);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.35);
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+}
+.lib-dd.align-right .lib-dd-menu { left: auto; right: 0; }
+.lib-dd.open .lib-dd-menu { display: flex; }
+
+.lib-dd-search {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  margin-bottom: 2px;
+}
+.lib-dd-search:focus { border-color: var(--primary); }
+.lib-dd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.lib-dd-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s var(--ease), color .12s var(--ease);
+}
+.lib-dd-opt:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.lib-dd-opt.active { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.lib-dd-meta { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.lib-dd-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-sec);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  padding: 1px 6px;
+  border-radius: 9999px;
+}
+.lib-dd-opt.active .lib-dd-count { color: var(--primary); background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.lib-dd-check { font-size: 11px; color: var(--primary); opacity: 0; }
+.lib-dd-opt.active .lib-dd-check { opacity: 1; }
+.lib-dd-empty { padding: 10px; text-align: center; font-size: 12px; color: var(--text-sec); }
+.reset-btn {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.reset-btn:hover { border-color: var(--primary); color: var(--primary); }
+@media (max-width: 640px) {
+  .filter-right { margin-left: 0; width: 100%; justify-content: flex-start; }
+  .lib-dd.align-right .lib-dd-menu { left: 0; right: auto; }
+}
 
 /* Media Cards Grid */
 .grid {
@@ -737,19 +844,43 @@ button, input, select { font: inherit; color: inherit; }
           <button data-type="tv">Series</button>
         </div>
 
-        <div class="chips" id="filter-chips">
-          <button class="chip active" data-filter="all">All</button>
-          <button class="chip" data-filter="hindi">Hindi</button>
-          <button class="chip" data-filter="english">English</button>
-          <button class="chip" data-filter="uhd">4K UHD</button>
+        <div class="lib-dd" id="lang-dd">
+          <button type="button" class="lib-dd-btn" id="lang-dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by language">
+            <span class="dd-left">
+              <i class="fa-solid fa-language dd-icon"></i>
+              <span id="lang-dd-label">All Languages</span>
+            </span>
+            <i class="fa-solid fa-chevron-down dd-chev"></i>
+          </button>
+          <div class="lib-dd-menu" role="listbox" aria-label="Available languages">
+            <input type="search" class="lib-dd-search" id="lang-search" placeholder="Find a language…" style="display:none" autocomplete="off">
+            <div class="lib-dd-list" id="lang-dd-list"></div>
+          </div>
         </div>
+
+        <button type="button" class="chip" id="uhd-chip" aria-pressed="false">
+          <span class="chip-dot"></span> 4K UHD
+        </button>
       </div>
 
-      <select class="sort-select" id="sort-select" aria-label="Sort Order">
-        <option value="recent">Recently Added</option>
-        <option value="title">Title (A-Z)</option>
-        <option value="year">Release Year</option>
-      </select>
+      <div class="filter-right">
+        <div class="lib-dd align-right" id="sort-dd">
+          <button type="button" class="lib-dd-btn" id="sort-dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort order">
+            <span class="dd-left">
+              <i class="fa-solid fa-arrow-down-wide-short dd-icon"></i>
+              <span id="sort-dd-label">Recently Added</span>
+            </span>
+            <i class="fa-solid fa-chevron-down dd-chev"></i>
+          </button>
+          <div class="lib-dd-menu" role="listbox" aria-label="Sort options">
+            <div class="lib-dd-list" id="sort-dd-list">
+              <button type="button" class="lib-dd-opt active" data-sort="recent"><span>Recently Added</span><i class="fa-solid fa-check lib-dd-check"></i></button>
+              <button type="button" class="lib-dd-opt" data-sort="title"><span>Title (A-Z)</span><i class="fa-solid fa-check lib-dd-check"></i></button>
+              <button type="button" class="lib-dd-opt" data-sort="year"><span>Release Year</span><i class="fa-solid fa-check lib-dd-check"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -764,6 +895,9 @@ button, input, select { font: inherit; color: inherit; }
   <div id="empty-box" class="state-box" style="display:none">
     <i class="fa-solid fa-film"></i>
     <p>No media found matching your filter criteria.</p>
+    <button type="button" class="reset-btn" id="reset-filters-btn" style="display:none" onclick="resetFilters()">
+      <i class="fa-solid fa-rotate-left"></i> Reset filters
+    </button>
   </div>
 
   <!-- Infinite Scroll Sentinel -->
@@ -782,12 +916,14 @@ button, input, select { font: inherit; color: inherit; }
 <script>
 const state = {
   type: 'all',
-  filter: 'all',
+  lang: '',
+  uhd: false,
   sort: 'recent',
   q: '',
   page: 1,
   pages: 1,
   loading: false,
+  languages: [],
 };
 
 // Client-side quick LRU cache for instant tab switches
@@ -795,16 +931,131 @@ const clientCache = new Map();
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+function syncUrlState() {
+  try {
+    const p = new URLSearchParams();
+    if (state.type && state.type !== 'all') p.set('type', state.type);
+    if (state.lang) p.set('lang', state.lang);
+    if (state.uhd) p.set('uhd', '1');
+    if (state.sort && state.sort !== 'recent') p.set('sort', state.sort);
+    if (state.q) p.set('q', state.q);
+    const qs = p.toString();
+    const target = qs ? `${location.pathname}?${qs}` : location.pathname;
+    history.replaceState(null, '', target);
+  } catch (e) {}
+}
+
+function hydrateStateFromUrl() {
+  try {
+    const p = new URLSearchParams(location.search);
+    const t = p.get('type');
+    if (t === 'movie' || t === 'tv' || t === 'all') state.type = t;
+    const legacyFilter = (p.get('filter') || '').trim().toLowerCase();
+    state.lang = (p.get('lang') || '').trim().toLowerCase();
+    if (!state.lang && legacyFilter && legacyFilter !== 'all' && legacyFilter !== 'uhd') {
+      state.lang = legacyFilter === 'hindi' ? 'hi' : (legacyFilter === 'english' ? 'en' : legacyFilter);
+    }
+    state.uhd = p.get('uhd') === '1' || p.get('uhd') === 'true' || legacyFilter === 'uhd';
+    const s = p.get('sort');
+    if (s === 'recent' || s === 'title' || s === 'year') state.sort = s;
+    state.q = (p.get('q') || '').trim();
+  } catch (e) {}
+}
+
+function renderLanguageDropdown() {
+  const dd = document.getElementById('lang-dd');
+  const labelEl = document.getElementById('lang-dd-label');
+  const listEl = document.getElementById('lang-dd-list');
+  const searchEl = document.getElementById('lang-search');
+  if (!dd || !labelEl || !listEl) return;
+
+  const langs = Array.isArray(state.languages) ? state.languages : [];
+  const activeObj = langs.find(l => l.code === state.lang);
+  if (state.lang && !activeObj && langs.length > 0) {
+    labelEl.textContent = state.lang.toUpperCase();
+  } else {
+    labelEl.textContent = activeObj ? activeObj.label : 'All Languages';
+  }
+  dd.classList.toggle('has-value', !!state.lang);
+
+  if (searchEl) {
+    searchEl.style.display = langs.length > 7 ? '' : 'none';
+  }
+
+  const filterTerm = (searchEl?.value || '').trim().toLowerCase();
+  const visible = langs.filter(l => !filterTerm || l.label.toLowerCase().includes(filterTerm) || l.code.toLowerCase().includes(filterTerm));
+
+  let html = '';
+  if (!filterTerm) {
+    html += `
+      <button type="button" class="lib-dd-opt ${!state.lang ? 'active' : ''}" data-lang="">
+        <span>All Languages</span>
+        <span class="lib-dd-meta"><i class="fa-solid fa-check lib-dd-check"></i></span>
+      </button>
+    `;
+  }
+  if (!visible.length && filterTerm) {
+    html += `<div class="lib-dd-empty">No matching language</div>`;
+  } else {
+    html += visible.map(l => `
+      <button type="button" class="lib-dd-opt ${state.lang === l.code ? 'active' : ''}" data-lang="${esc(l.code)}">
+        <span>${esc(l.label)}</span>
+        <span class="lib-dd-meta">
+          <span class="lib-dd-count">${Number(l.count || 0).toLocaleString()}</span>
+          <i class="fa-solid fa-check lib-dd-check"></i>
+        </span>
+      </button>
+    `).join('');
+  }
+  listEl.innerHTML = html;
+}
+
+function updateFilterControlsUI() {
+  document.querySelectorAll('#type-seg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.type === state.type);
+  });
+  const uhdBtn = document.getElementById('uhd-chip');
+  if (uhdBtn) {
+    uhdBtn.classList.toggle('active', !!state.uhd);
+    uhdBtn.setAttribute('aria-pressed', state.uhd ? 'true' : 'false');
+  }
+  const sortLabels = { recent: 'Recently Added', title: 'Title (A-Z)', year: 'Release Year' };
+  const sortLbl = document.getElementById('sort-dd-label');
+  if (sortLbl) sortLbl.textContent = sortLabels[state.sort] || 'Recently Added';
+  document.querySelectorAll('#sort-dd-list .lib-dd-opt').forEach(o => {
+    o.classList.toggle('active', o.dataset.sort === state.sort);
+  });
+  const si = document.getElementById('search-input');
+  const cb = document.getElementById('clear-btn');
+  if (si && si.value !== state.q) si.value = state.q;
+  if (cb) cb.style.display = state.q ? 'flex' : 'none';
+  renderLanguageDropdown();
+}
+
+function resetFilters() {
+  state.type = 'all';
+  state.lang = '';
+  state.uhd = false;
+  state.q = '';
+  state.page = 1;
+  const ls = document.getElementById('lang-search');
+  if (ls) ls.value = '';
+  updateFilterControlsUI();
+  syncUrlState();
+  fetchLibrary(false);
+}
+
 async function fetchLibrary(append = false) {
   if (state.loading) return;
   state.loading = true;
 
   const loadingBox = document.getElementById('loading-box');
   const emptyBox = document.getElementById('empty-box');
+  const resetBtn = document.getElementById('reset-filters-btn');
   const sentinel = document.getElementById('sentinel');
   const grid = document.getElementById('grid');
 
-  const cacheKey = `${state.type}:${state.filter}:${state.sort}:${state.q}:${state.page}`;
+  const cacheKey = `${state.type}:${state.lang}:${state.uhd ? 1 : 0}:${state.sort}:${state.q}:${state.page}`;
 
   if (!append) {
     grid.innerHTML = '';
@@ -817,7 +1068,8 @@ async function fetchLibrary(append = false) {
 
   const params = new URLSearchParams({
     type: state.type,
-    filter: state.filter,
+    lang: state.lang,
+    uhd: state.uhd ? 'true' : 'false',
     sort: state.sort,
     q: state.q,
     page: String(state.page),
@@ -837,7 +1089,7 @@ async function fetchLibrary(append = false) {
 
     state.pages = data.pages || 1;
 
-    // Update Stats Ledger
+    // Update Stats Ledger & Available Languages
     if (data.stats) {
       document.getElementById('stat-movies').textContent = (data.stats.movies || 0).toLocaleString();
       document.getElementById('stat-shows').textContent = (data.stats.shows || 0).toLocaleString();
@@ -845,12 +1097,22 @@ async function fetchLibrary(append = false) {
       if (data.stats.active_users) {
         document.getElementById('stat-users').textContent = Number(data.stats.active_users).toLocaleString();
       }
+      if (Array.isArray(data.stats.languages)) {
+        state.languages = data.stats.languages;
+        renderLanguageDropdown();
+      }
     }
 
     loadingBox.style.display = 'none';
 
     if (!data.items || data.items.length === 0) {
-      if (!append) emptyBox.style.display = 'block';
+      if (!append) {
+        emptyBox.style.display = 'block';
+        if (resetBtn) {
+          const hasFilters = state.type !== 'all' || !!state.lang || !!state.uhd || !!state.q;
+          resetBtn.style.display = hasFilters ? 'inline-flex' : 'none';
+        }
+      }
       sentinel.innerHTML = '';
       return;
     }
@@ -1135,6 +1397,7 @@ searchInput.oninput = () => {
   debounceTimer = setTimeout(() => {
     state.q = val;
     state.page = 1;
+    syncUrlState();
     fetchLibrary(false);
   }, 350);
 };
@@ -1144,6 +1407,7 @@ clearBtn.onclick = () => {
   clearBtn.style.display = 'none';
   state.q = '';
   state.page = 1;
+  syncUrlState();
   fetchLibrary(false);
 };
 
@@ -1151,30 +1415,85 @@ clearBtn.onclick = () => {
 document.getElementById('type-seg').onclick = e => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  document.querySelectorAll('#type-seg button').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
   state.type = btn.dataset.type;
   state.page = 1;
+  updateFilterControlsUI();
+  syncUrlState();
   fetchLibrary(false);
 };
 
-// Filter chips
-document.getElementById('filter-chips').onclick = e => {
-  const chip = e.target.closest('.chip');
-  if (!chip) return;
-  document.querySelectorAll('#filter-chips .chip').forEach(c => c.classList.remove('active'));
-  chip.classList.add('active');
-  state.filter = chip.dataset.filter;
+// 4K UHD standalone chip
+document.getElementById('uhd-chip').onclick = () => {
+  state.uhd = !state.uhd;
   state.page = 1;
+  updateFilterControlsUI();
+  syncUrlState();
   fetchLibrary(false);
 };
 
-// Sort select
-document.getElementById('sort-select').onchange = e => {
-  state.sort = e.target.value;
+// Dropdown open/close helper
+function closeLibraryDropdowns(exceptId = '') {
+  document.querySelectorAll('.lib-dd.open').forEach(dd => {
+    if (dd.id !== exceptId) {
+      dd.classList.remove('open');
+      dd.querySelector('.lib-dd-btn')?.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+function toggleLibraryDropdown(ddId) {
+  const dd = document.getElementById(ddId);
+  if (!dd) return;
+  const willOpen = !dd.classList.contains('open');
+  closeLibraryDropdowns(ddId);
+  dd.classList.toggle('open', willOpen);
+  dd.querySelector('.lib-dd-btn')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+}
+
+document.getElementById('lang-dd-btn').onclick = (e) => {
+  e.stopPropagation();
+  toggleLibraryDropdown('lang-dd');
+};
+
+document.getElementById('sort-dd-btn').onclick = (e) => {
+  e.stopPropagation();
+  toggleLibraryDropdown('sort-dd');
+};
+
+document.getElementById('lang-search').oninput = () => renderLanguageDropdown();
+document.getElementById('lang-search').onclick = (e) => e.stopPropagation();
+
+document.getElementById('lang-dd-list').onclick = (e) => {
+  const opt = e.target.closest('.lib-dd-opt');
+  if (!opt) return;
+  state.lang = opt.dataset.lang || '';
   state.page = 1;
+  closeLibraryDropdowns();
+  updateFilterControlsUI();
+  syncUrlState();
   fetchLibrary(false);
 };
+
+document.getElementById('sort-dd-list').onclick = (e) => {
+  const opt = e.target.closest('.lib-dd-opt');
+  if (!opt) return;
+  state.sort = opt.dataset.sort || 'recent';
+  state.page = 1;
+  closeLibraryDropdowns();
+  updateFilterControlsUI();
+  syncUrlState();
+  fetchLibrary(false);
+};
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.lib-dd')) closeLibraryDropdowns();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeLibraryDropdowns();
+    closeDrawer();
+  }
+});
 
 // Infinite Scroll with IntersectionObserver
 const observer = new IntersectionObserver((entries) => {
@@ -1187,6 +1506,8 @@ const observer = new IntersectionObserver((entries) => {
 observer.observe(document.getElementById('sentinel'));
 
 // Initial load
+hydrateStateFromUrl();
+updateFilterControlsUI();
 fetchLibrary(false);
 </script>
 </body>

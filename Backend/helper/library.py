@@ -54,6 +54,140 @@ def _set_in_cache(cache: dict, key: str, val: dict, ttl: int = _CACHE_TTL) -> No
     cache[key] = (time.time() + ttl, val)
 
 
+# Unified ISO 639-1 language registry: (code, display label, safe filename tokens)
+_LANGUAGE_CATALOG = [
+    ("en", "English", ("english", "eng")),
+    ("hi", "Hindi", ("hindi", "hin")),
+    ("ta", "Tamil", ("tamil", "tam")),
+    ("te", "Telugu", ("telugu", "tel")),
+    ("ml", "Malayalam", ("malayalam",)),
+    ("kn", "Kannada", ("kannada",)),
+    ("mr", "Marathi", ("marathi",)),
+    ("pa", "Punjabi", ("punjabi",)),
+    ("bn", "Bengali", ("bengali", "bangla")),
+    ("gu", "Gujarati", ("gujarati",)),
+    ("ur", "Urdu", ("urdu",)),
+    ("or", "Odia", ("odia", "oriya")),
+    ("as", "Assamese", ("assamese",)),
+    ("bho", "Bhojpuri", ("bhojpuri",)),
+    ("ja", "Japanese", ("japanese", "jpn")),
+    ("ko", "Korean", ("korean",)),
+    ("zh", "Chinese", ("chinese", "mandarin", "cantonese")),
+    ("es", "Spanish", ("spanish", "espanol")),
+    ("fr", "French", ("french", "francais")),
+    ("de", "German", ("german", "deutsch")),
+    ("it", "Italian", ("italian", "italiano")),
+    ("pt", "Portuguese", ("portuguese", "portugues")),
+    ("ru", "Russian", ("russian",)),
+    ("ar", "Arabic", ("arabic",)),
+    ("tr", "Turkish", ("turkish",)),
+    ("th", "Thai", ("thai",)),
+    ("id", "Indonesian", ("indonesian",)),
+    ("ms", "Malay", ("malay",)),
+    ("vi", "Vietnamese", ("vietnamese",)),
+    ("tl", "Filipino", ("filipino", "tagalog")),
+    ("fa", "Persian", ("persian", "farsi")),
+    ("pl", "Polish", ("polish",)),
+    ("nl", "Dutch", ("dutch",)),
+    ("sv", "Swedish", ("swedish",)),
+    ("da", "Danish", ("danish",)),
+    ("no", "Norwegian", ("norwegian",)),
+    ("nb", "Norwegian", ()),
+    ("fi", "Finnish", ("finnish",)),
+    ("uk", "Ukrainian", ("ukrainian",)),
+    ("he", "Hebrew", ("hebrew",)),
+    ("el", "Greek", ("greek",)),
+    ("cs", "Czech", ("czech",)),
+    ("ro", "Romanian", ("romanian",)),
+    ("hu", "Hungarian", ("hungarian",)),
+]
+
+_LANG_LABELS: Dict[str, str] = {code: label for code, label, _ in _LANGUAGE_CATALOG}
+_LANG_ALIASES: Dict[str, tuple] = {code: aliases for code, _, aliases in _LANGUAGE_CATALOG if aliases}
+_NAME_TO_LANG: Dict[str, str] = {}
+_TOKEN_TO_LANG: Dict[str, str] = {}
+for _code, _label, _aliases in _LANGUAGE_CATALOG:
+    _NAME_TO_LANG.setdefault(_code, _code)
+    _NAME_TO_LANG.setdefault(_label.lower(), _code)
+    for _alias in _aliases:
+        _NAME_TO_LANG.setdefault(_alias, _code)
+        _TOKEN_TO_LANG[_alias] = _code
+
+# Canonical ISO aliases for merged display (e.g. Norwegian Bokmal -> Norwegian, Chinese variants -> Chinese)
+_CANONICAL_LANG_MAP = {"nb": "no", "nn": "no", "cn": "zh"}
+_IGNORED_LANG_CODES = {"", "xx", "und", "zxx", "none", "null", "n/a"}
+
+_ALL_LANG_TOKENS_SORTED = sorted(_TOKEN_TO_LANG.keys(), key=len, reverse=True)
+_ALL_LANG_ALIAS_RE = re.compile(
+    r"(?<![a-z0-9])(" + "|".join(re.escape(t) for t in _ALL_LANG_TOKENS_SORTED) + r")(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _normalize_lang_code(raw: Optional[str]) -> str:
+    """Normalize ISO language codes or full language names to a canonical lowercase code."""
+    if not raw:
+        return ""
+    val = str(raw).strip().lower()
+    if val in _IGNORED_LANG_CODES:
+        return ""
+    if val in _NAME_TO_LANG:
+        code = _NAME_TO_LANG[val]
+        return _CANONICAL_LANG_MAP.get(code, code)
+    base = re.split(r"[-_]", val)[0]
+    if base in _IGNORED_LANG_CODES:
+        return ""
+    if base in _NAME_TO_LANG:
+        code = _NAME_TO_LANG[base]
+        return _CANONICAL_LANG_MAP.get(code, code)
+    if re.fullmatch(r"[a-z]{2,3}", base):
+        return _CANONICAL_LANG_MAP.get(base, base)
+    return ""
+
+
+def get_language_label(code: str) -> str:
+    """Return a human-friendly label for a normalized language code."""
+    norm = _normalize_lang_code(code) or str(code or "").strip().lower()
+    if norm in _LANG_LABELS:
+        return _LANG_LABELS[norm]
+    return norm.upper() if norm else "Unknown"
+
+
+def _detect_filename_lang_codes(filename: str) -> List[str]:
+    """Detect canonical language codes mentioned in a release filename."""
+    if not filename:
+        return []
+    found: List[str] = []
+    for m in _ALL_LANG_ALIAS_RE.finditer(filename):
+        code = _TOKEN_TO_LANG.get(m.group(1).lower(), "")
+        if code and code not in found:
+            found.append(code)
+    return found
+
+
+_UHD_QUAL_RE = re.compile(r"(?<![a-z0-9])(?:2160p?|4k|uhd)(?![a-z0-9])", re.IGNORECASE)
+_LOWER_RES_RE = re.compile(r"(?<![a-z0-9])(?:1440p|1080p|720p|576p|480p|360p|ds4k)(?![a-z0-9])", re.IGNORECASE)
+_UHD_NAME_PATTERN = (
+    r"(?<![a-z0-9])2160p?(?![a-z0-9])"
+    r"|^(?!.*(?<![a-z0-9])(?:1440p|1080p|720p|576p|480p|360p|ds4k)(?![a-z0-9])).*(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])"
+)
+_UHD_NAME_RE = re.compile(_UHD_NAME_PATTERN, re.IGNORECASE)
+
+
+def _is_uhd_file(quality: Optional[str], name: Optional[str]) -> bool:
+    """Return True only when a file is genuinely 2160p/4K UHD (not 1080p with 4K site tags or DS4K)."""
+    q = str(quality or "").strip()
+    n = str(name or "").strip()
+    if q:
+        if _LOWER_RES_RE.search(q):
+            return False
+        if _UHD_QUAL_RE.search(q):
+            return True
+    if not n:
+        return False
+    return bool(_UHD_NAME_RE.search(n))
+
+
 def parse_filename_meta(filename: str) -> Dict[str, Any]:
     """Parse resolution, codec, audio, source, and languages from video filename."""
     if not filename:
@@ -69,13 +203,15 @@ def parse_filename_meta(filename: str) -> Dict[str, Any]:
     res = str(p.get("resolution") or "")
     fl = filename.lower()
     if not res:
-        if "2160p" in fl or "4k" in fl or "uhd" in fl or "ds4k" in fl:
+        if _UHD_NAME_RE.search(filename):
             res = "2160p"
-        elif "1080p" in fl:
+        elif re.search(r"(?<![a-z0-9])1440p(?![a-z0-9])", fl):
+            res = "1440p"
+        elif re.search(r"(?<![a-z0-9])1080p(?![a-z0-9])", fl):
             res = "1080p"
-        elif "720p" in fl:
+        elif re.search(r"(?<![a-z0-9])720p(?![a-z0-9])", fl):
             res = "720p"
-        elif "480p" in fl:
+        elif re.search(r"(?<![a-z0-9])480p(?![a-z0-9])", fl):
             res = "480p"
 
     codec = str(p.get("codec") or "")
@@ -112,23 +248,21 @@ def parse_filename_meta(filename: str) -> Dict[str, Any]:
     langs: List[str] = []
     lang = p.get("language")
     if isinstance(lang, str) and lang:
-        langs.append(lang.capitalize())
+        langs.append(get_language_label(lang) if _normalize_lang_code(lang) else lang.capitalize())
     elif isinstance(lang, list):
         for l in lang:
             if isinstance(l, str) and l:
-                langs.append(l.capitalize())
+                label = get_language_label(l) if _normalize_lang_code(l) else l.capitalize()
+                if label not in langs:
+                    langs.append(label)
 
-    for l_key, l_val in [
-        ("hindi", "Hindi"),
-        ("tamil", "Tamil"),
-        ("telugu", "Telugu"),
-        ("kannada", "Kannada"),
-        ("malayalam", "Malayalam"),
-        ("english", "English"),
-        ("dual", "Dual Audio"),
-        ("multi", "Multi Audio"),
-    ]:
-        if l_key in fl and l_val not in langs:
+    for code in _detect_filename_lang_codes(filename):
+        label = get_language_label(code)
+        if label not in langs:
+            langs.append(label)
+
+    for l_key, l_val in (("dual", "Dual Audio"), ("multi", "Multi Audio")):
+        if re.search(rf"(?<![a-z0-9]){l_key}(?![a-z0-9])", fl) and l_val not in langs:
             langs.append(l_val)
 
     return {
@@ -162,17 +296,7 @@ def extract_media_summary(doc: dict, media_type: str) -> dict:
         telegram_files = doc.get("telegram") or []
         file_count = len(telegram_files)
         for f in telegram_files:
-            fname = str(f.get("name") or "")
-            fqual = str(f.get("quality") or "").lower()
-            fl = fname.lower()
-            if (
-                "2160p" in fqual
-                or "4k" in fqual
-                or "uhd" in fqual
-                or "2160p" in fl
-                or "4k" in fl
-                or "uhd" in fl
-            ):
+            if _is_uhd_file(f.get("quality"), f.get("name")):
                 has_uhd = True
     else:
         seasons = doc.get("seasons") or []
@@ -182,17 +306,7 @@ def extract_media_summary(doc: dict, media_type: str) -> dict:
                 episodes_count += 1
                 for f in (ep.get("telegram") or []):
                     file_count += 1
-                    fname = str(f.get("name") or "")
-                    fqual = str(f.get("quality") or "").lower()
-                    fl = fname.lower()
-                    if (
-                        "2160p" in fqual
-                        or "4k" in fqual
-                        or "uhd" in fqual
-                        or "2160p" in fl
-                        or "4k" in fl
-                        or "uhd" in fl
-                    ):
+                    if _is_uhd_file(f.get("quality"), f.get("name")):
                         has_uhd = True
 
     key = f"{media_type}-{db_index}-{tmdb_id}"
@@ -224,7 +338,19 @@ async def get_library_stats() -> dict:
 
     movies_count = 0
     shows_count = 0
+    lang_counts: Dict[str, int] = {}
     storage_keys = [k for k in db.dbs.keys() if k.startswith("storage_")]
+
+    def _tally_doc_langs(orig: Optional[str], names: List[str]) -> None:
+        doc_langs = set()
+        norm = _normalize_lang_code(orig)
+        if norm:
+            doc_langs.add(norm)
+        for fname in names:
+            for code in _detect_filename_lang_codes(fname):
+                doc_langs.add(code)
+        for code in doc_langs:
+            lang_counts[code] = lang_counts.get(code, 0) + 1
 
     for k in storage_keys:
         try:
@@ -232,6 +358,26 @@ async def get_library_stats() -> dict:
             s_c = await db.dbs[k]["tv"].count_documents({"seasons.episodes.telegram.0": {"$exists": True}})
             movies_count += m_c
             shows_count += s_c
+
+            async for doc in db.dbs[k]["movie"].find(
+                {"telegram.0": {"$exists": True}},
+                {"_id": 0, "original_language": 1, "telegram.name": 1},
+            ):
+                names = [str(f.get("name") or "") for f in (doc.get("telegram") or []) if f.get("name")]
+                _tally_doc_langs(doc.get("original_language"), names)
+
+            async for doc in db.dbs[k]["tv"].find(
+                {"seasons.episodes.telegram.0": {"$exists": True}},
+                {"_id": 0, "original_language": 1, "seasons.episodes.telegram.name": 1},
+            ):
+                names = [
+                    str(f.get("name") or "")
+                    for s in (doc.get("seasons") or [])
+                    for ep in (s.get("episodes") or [])
+                    for f in (ep.get("telegram") or [])
+                    if f.get("name")
+                ]
+                _tally_doc_langs(doc.get("original_language"), names)
         except Exception as e:
             LOGGER.debug(f"[Library] Error counting docs in {k}: {e}")
 
@@ -300,11 +446,21 @@ async def get_library_stats() -> dict:
     except Exception as e:
         LOGGER.debug(f"[Library] Error counting active users: {e}")
 
+    languages = [
+        {"code": code, "label": get_language_label(code), "count": count}
+        for code, count in sorted(
+            lang_counts.items(),
+            key=lambda kv: (-kv[1], get_language_label(kv[0]).lower()),
+        )
+        if count > 0
+    ]
+
     stats = {
         "movies": movies_count,
         "shows": shows_count,
         "total_titles": movies_count + shows_count,
         "active_users": max(active_users, 1),
+        "languages": languages,
         "updated_at": int(now),
     }
 
@@ -313,28 +469,94 @@ async def get_library_stats() -> dict:
     return stats
 
 
-def _build_db_filters(filter_tag: str) -> tuple[dict, dict]:
-    """Construct MongoDB filters based on TMDB/IMDb original_language and 4K quality."""
-    movie_f: dict = {"telegram.0": {"$exists": True}}
-    tv_f: dict = {"seasons.episodes.telegram.0": {"$exists": True}}
+def _build_language_regex(lang_code: str) -> Optional[str]:
+    """Build a safe regex matching full audio/language tokens for the given language."""
+    aliases = list(_LANG_ALIASES.get(lang_code) or ())
+    label = _LANG_LABELS.get(lang_code, "").lower()
+    if label and label not in aliases:
+        aliases.append(label)
+    # Include canonical sub-codes mapped to this language (e.g. nb/nn -> no)
+    for sub_code, parent_code in _CANONICAL_LANG_MAP.items():
+        if parent_code == lang_code:
+            for a in _LANG_ALIASES.get(sub_code, ()):
+                if a not in aliases:
+                    aliases.append(a)
+    if not aliases:
+        return None
+    joined = "|".join(re.escape(a) for a in sorted(set(aliases), key=len, reverse=True))
+    return rf"(?<![a-z0-9])(?:{joined})(?![a-z0-9])"
 
-    if filter_tag == "hindi":
-        movie_f["original_language"] = "hi"
-        tv_f["original_language"] = "hi"
-    elif filter_tag == "english":
-        movie_f["original_language"] = "en"
-        tv_f["original_language"] = "en"
-    elif filter_tag == "uhd":
-        uhd_regex = {"$regex": "2160p|4k|uhd", "$options": "i"}
-        movie_f["$or"] = [
-            {"telegram.quality": uhd_regex},
-            {"telegram.name": uhd_regex},
-        ]
-        tv_f["$or"] = [
-            {"seasons.episodes.telegram.quality": uhd_regex},
-            {"seasons.episodes.telegram.name": uhd_regex},
-        ]
 
+def _doc_matches_language(doc: dict, lang_code: str) -> bool:
+    """Verify whether a title matches a language via original_language or release filenames."""
+    if not lang_code:
+        return True
+    if _normalize_lang_code(doc.get("original_language")) == lang_code:
+        return True
+    fname_re = _build_language_regex(lang_code)
+    if not fname_re:
+        return False
+    pattern = re.compile(fname_re, re.IGNORECASE)
+    for f in (doc.get("telegram") or []):
+        if pattern.search(str(f.get("name") or "")):
+            return True
+    for s in (doc.get("seasons") or []):
+        for ep in (s.get("episodes") or []):
+            for f in (ep.get("telegram") or []):
+                if pattern.search(str(f.get("name") or "")):
+                    return True
+    return False
+
+
+def _resolve_filter_params(filter_tag: str, lang: str, uhd: bool) -> tuple[str, bool]:
+    """Resolve explicit lang/uhd parameters while preserving legacy filter=... values."""
+    tag = (filter_tag or "all").strip().lower()
+    resolved_uhd = bool(uhd) or tag == "uhd"
+    resolved_lang = _normalize_lang_code(lang)
+    if not resolved_lang and tag not in ("", "all", "uhd"):
+        resolved_lang = _normalize_lang_code(tag)
+    return resolved_lang, resolved_uhd
+
+
+def _build_db_filters(lang_code: str = "", uhd: bool = False) -> tuple[dict, dict]:
+    """Construct MongoDB filters combining language (original + dubbed filename) and 4K quality."""
+    movie_clauses: List[dict] = [{"telegram.0": {"$exists": True}}]
+    tv_clauses: List[dict] = [{"seasons.episodes.telegram.0": {"$exists": True}}]
+
+    if lang_code:
+        # Match canonical ISO code, variants like 'en-US'/'nb', or full English name in original_language
+        lang_codes = [lang_code] + [k for k, v in _CANONICAL_LANG_MAP.items() if v == lang_code]
+        orig_pattern = "|".join(re.escape(c) for c in lang_codes)
+        label = _LANG_LABELS.get(lang_code, "")
+        orig_regex = (
+            rf"^(?:(?:{orig_pattern})(?:$|[-_])|{re.escape(label)}$)"
+            if label
+            else rf"^(?:{orig_pattern})(?:$|[-_])"
+        )
+        orig_match = {"original_language": {"$regex": orig_regex, "$options": "i"}}
+        fname_regex = _build_language_regex(lang_code)
+        if fname_regex:
+            movie_clauses.append({"$or": [orig_match, {"telegram.name": {"$regex": fname_regex, "$options": "i"}}]})
+            tv_clauses.append({"$or": [orig_match, {"seasons.episodes.telegram.name": {"$regex": fname_regex, "$options": "i"}}]})
+        else:
+            movie_clauses.append(orig_match)
+            tv_clauses.append(orig_match)
+
+    if uhd:
+        uhd_file_match = {
+            "$or": [
+                {"quality": {"$regex": r"(?<![a-z0-9])(?:2160p?|4k|uhd)(?![a-z0-9])", "$options": "i"}},
+                {
+                    "name": {"$regex": _UHD_NAME_PATTERN, "$options": "i"},
+                    "quality": {"$not": {"$regex": r"(?<![a-z0-9])(?:1440p|1080p|720p|576p|480p|360p|ds4k)(?![a-z0-9])", "$options": "i"}},
+                },
+            ]
+        }
+        movie_clauses.append({"telegram": {"$elemMatch": uhd_file_match}})
+        tv_clauses.append({"seasons.episodes.telegram": {"$elemMatch": uhd_file_match}})
+
+    movie_f = movie_clauses[0] if len(movie_clauses) == 1 else {"$and": movie_clauses}
+    tv_f = tv_clauses[0] if len(tv_clauses) == 1 else {"$and": tv_clauses}
     return movie_f, tv_f
 
 
@@ -345,30 +567,34 @@ async def query_library_list(
     query: str = "",
     page: int = 1,
     page_size: int = 36,
+    lang: str = "",
+    uhd: bool = False,
 ) -> dict:
     """
     Paginated search and filter query across movies and tv shows in TeleStremio.
     Supports in-memory caching for lightning fast pagination & filter switches.
     """
-    cache_key = f"{media_type}:{filter_tag}:{sort_by}:{query}:{page}:{page_size}"
+    lang_code, uhd_only = _resolve_filter_params(filter_tag, lang, uhd)
+    cache_key = f"{media_type}:{lang_code}:{int(uhd_only)}:{sort_by}:{query}:{page}:{page_size}"
     cached = _get_from_cache(_QUERY_CACHE, cache_key)
     if cached:
         return cached
 
-    movie_filter, tv_filter = _build_db_filters(filter_tag)
+    movie_filter, tv_filter = _build_db_filters(lang_code, uhd_only)
 
     # 1. Search Query Branch
     if query and query.strip():
         q = query.strip()
         m_type = None if media_type == "all" else ("tv" if media_type in ("tv", "series") else "movie")
-        extra_filter = tv_filter if m_type == "tv" else (movie_filter if m_type == "movie" else None)
 
         search_res = await db.search_documents(
             query=q,
             page=page,
             page_size=page_size,
-            extra_filter=extra_filter,
+            extra_filter=tv_filter if m_type == "tv" else (movie_filter if m_type == "movie" else None),
             media_type=m_type,
+            extra_movie_filter=movie_filter,
+            extra_tv_filter=tv_filter,
         )
         raw_items = search_res.get("results") or []
         total = search_res.get("total_count", 0)
@@ -379,12 +605,9 @@ async def query_library_list(
             summary = extract_media_summary(doc, m_t)
             if not summary["files"]:
                 continue
-            # Post-filter validation for TMDB original_language or UHD
-            if filter_tag == "hindi" and summary["original_language"] != "hi":
+            if lang_code and not _doc_matches_language(doc, lang_code):
                 continue
-            if filter_tag == "english" and summary["original_language"] != "en":
-                continue
-            if filter_tag == "uhd" and not summary["uhd"]:
+            if uhd_only and not summary["uhd"]:
                 continue
             items.append(summary)
 

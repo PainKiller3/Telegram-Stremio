@@ -24,6 +24,8 @@ async def library_page(request: Request):
 async def public_library_list(
     type: str = Query("all", regex="^(all|movie|tv|series)$"),
     filter: str = Query("all"),
+    lang: str = Query("", max_length=24),
+    uhd: bool = Query(False),
     sort: str = Query("recent"),
     q: str = Query("", max_length=120),
     page: int = Query(1, ge=1),
@@ -34,6 +36,8 @@ async def public_library_list(
         return await query_library_list(
             media_type=type,
             filter_tag=filter,
+            lang=lang,
+            uhd=uhd,
             sort_by=sort,
             query=q,
             page=page,

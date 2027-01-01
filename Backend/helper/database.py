@@ -1924,6 +1924,8 @@ class Database:
             page_size: int,
             extra_filter: Optional[dict] = None,
             media_type: Optional[str] = None,
+            extra_movie_filter: Optional[dict] = None,
+            extra_tv_filter: Optional[dict] = None,
         ) -> dict:
 
             skip = (page - 1) * page_size
@@ -1946,18 +1948,21 @@ class Database:
                 {"original_title": regex_query},
                 {"telegram.name": regex_query}
             ]}
-            if extra_filter:
-                tv_match = {"$and": [tv_match, extra_filter]}
-                movie_match = {"$and": [movie_match, extra_filter]}
+            tv_extra = extra_tv_filter if extra_tv_filter is not None else extra_filter
+            movie_extra = extra_movie_filter if extra_movie_filter is not None else extra_filter
+            if tv_extra:
+                tv_match = {"$and": [tv_match, tv_extra]}
+            if movie_extra:
+                movie_match = {"$and": [movie_match, movie_extra]}
 
             tv_pipeline = [
                 {"$match": tv_match},
                 {"$project": {
                     "_id": 1, "tmdb_id": 1, "title": 1, "genres": 1, "rating": 1, "imdb_id": 1,
                     "release_year": 1, "release_year_end": 1, "poster": 1, "backdrop": 1, "description": 1, "logo": 1,
-                    "media_type": 1, "db_index": 1, "title_english": 1, "original_title": 1,
+                    "media_type": 1, "db_index": 1, "title_english": 1, "original_title": 1, "original_language": 1,
                     "seasons.episodes.telegram.quality": 1, "seasons.episodes.telegram.size": 1,
-                    "seasons.episodes.telegram.group_key": 1,
+                    "seasons.episodes.telegram.group_key": 1, "seasons.episodes.telegram.name": 1,
                 }},
                 {"$limit": skip + page_size},
             ]
@@ -1968,7 +1973,8 @@ class Database:
                     "_id": 1, "tmdb_id": 1, "title": 1, "genres": 1, "rating": 1,
                     "release_year": 1, "release_year_end": 1, "poster": 1, "backdrop": 1, "description": 1,
                     "media_type": 1, "db_index": 1, "imdb_id": 1, "logo": 1, "title_english": 1, "original_title": 1,
-                    "telegram.quality": 1, "telegram.size": 1, "telegram.group_key": 1,
+                    "original_language": 1,
+                    "telegram.quality": 1, "telegram.size": 1, "telegram.group_key": 1, "telegram.name": 1,
                 }},
                 {"$limit": skip + page_size},
             ]
